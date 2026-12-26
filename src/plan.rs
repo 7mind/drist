@@ -183,10 +183,12 @@ impl Plan {
         &self.data.undetermined
     }
 
-    /// Whether executing the plan, or releasing what it made, has to be awaited: it has a step
-    /// with an asynchronous constructor or release, here or in the plan of a subcontext.
+    /// Whether executing the plan, or releasing what it made, has to be awaited: one of its
+    /// steps has an asynchronous constructor or an asynchronous release.
     ///
     /// Such a plan is executed with [`Injector::produce_async`](crate::Injector::produce_async).
+    /// The plans of subcontexts do not count: a run of a subcontext is asked for on its own,
+    /// and [`Subcontext::plan`](crate::Subcontext::plan) tells whether it has to be awaited.
     pub fn is_async(&self) -> bool {
         !self.async_steps().is_empty()
     }
