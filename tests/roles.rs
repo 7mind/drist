@@ -971,7 +971,8 @@ fn a_component_ends_the_application_through_the_shutdown_initiator() {
         j.expect(&["start s()", "stop s"]);
     }
 
-    // asked for by a task: the services still start, and are stopped at once
+    // asked for by a task: the next task still runs and the services still start; they are
+    // stopped at once
     let j = Journal::new();
     let asking = {
         let j = j.clone();
@@ -987,12 +988,38 @@ fn a_component_ends_the_application_through_the_shutdown_initiator() {
         "test",
         module![
             make_task::<TestTask>(descriptor("t")).from(asking),
+            task_role(&j, "u", &[]),
             service_role(&j, "s", &[]),
         ],
     );
-    let (launch,) = start(&app, &[":s", ":t"], &Interrupt::new());
+    let (launch,) = start(&app, &[":s", ":t", ":u"], &Interrupt::new());
     launch.join().expect("the launch ends").ok();
-    j.expect(&["task t()", "start s()", "stop s"]);
+    j.expect(&["task t()", "task u()", "start s()", "stop s"]);
+
+    // asked for by a service that starts: the next service still starts
+    let j = Journal::new();
+    let asking = {
+        let j = j.clone();
+        move |shutdown: &ShutdownInitiator| {
+            let shutdown = shutdown.clone();
+            TestService::new(&j, "a").starting(move || {
+                shutdown.initiate();
+                Ok(())
+            })
+        }
+    };
+    let app = App::new(
+        "test",
+        module![
+            make_service::<TestService>(descriptor("a"))
+                .named("a")
+                .from(asking),
+            service_role(&j, "b", &[]),
+        ],
+    );
+    let (launch,) = start(&app, &[":a", ":b"], &Interrupt::new());
+    launch.join().expect("the launch ends").ok();
+    j.expect(&["start a()", "start b()", "stop b", "stop a"]);
 
     // with a cause and no services, the cause is the result
     let failing = {
@@ -1104,6 +1131,54 @@ fn concurrent_calls_of_fail_count_once_and_drop_the_other_cause_outside_the_lock
             );
         }
         assert_eq!(results.recv_timeout(deadline), Ok(true), "launch {launch}");
+    }
+}
+
+#[test]
+fn every_caller_of_initiate_sees_the_application_initiated_when_it_returns() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const LAUNCHES: usize = 2000;
+    const CALLERS: usize = 2;
+    type Call = (ShutdownInitiator, Arc<AtomicUsize>);
+    let race = |(shutdown, gate): Call| {
+        gate.fetch_add(1, Ordering::SeqCst);
+        while gate.load(Ordering::SeqCst) < CALLERS {
+            std::hint::spin_loop();
+        }
+        shutdown.initiate();
+        shutdown.is_initiated()
+    };
+    let (calls, other_calls) = mpsc::channel::<Call>();
+    let (seen, sightings) = mpsc::channel();
+    let other_seen = seen.clone();
+    std::thread::spawn(move || {
+        for call in other_calls {
+            other_seen.send(race(call)).expect("the test waits");
+        }
+    });
+    let app = App::new(
+        "test",
+        module![make_task::<TestTask>(descriptor("t")).from(
+            move |shutdown: &ShutdownInitiator| {
+                let gate = Arc::new(AtomicUsize::new(0));
+                calls
+                    .send((shutdown.clone(), Arc::clone(&gate)))
+                    .expect("the other caller waits");
+                seen.send(race((shutdown.clone(), gate)))
+                    .expect("the test waits");
+                TestTask::new(&Journal::new(), "t")
+            }
+        )],
+    );
+    for launch in 0..LAUNCHES {
+        run(&app, &[":t"]).ok();
+        for caller in 0..CALLERS {
+            assert_eq!(
+                sightings.recv(),
+                Ok(true),
+                "launch {launch}, caller {caller}"
+            );
+        }
     }
 }
 

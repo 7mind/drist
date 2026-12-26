@@ -3,6 +3,7 @@ pub(crate) mod conformance;
 mod depth;
 mod gore_corpus;
 mod notation;
+mod requirements;
 mod solve_test;
 pub(crate) mod support;
 mod upstream_corpus;

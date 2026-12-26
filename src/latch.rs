@@ -1,6 +1,7 @@
 //! A flag that is set once, with everything that can wait for it: what the requests to stop of
 //! the launcher and of background workers are made of.
 
+use std::any::Any;
 use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
@@ -55,7 +56,9 @@ impl Latch {
         }
         for (_, waker) in wakers {
             // the panic of a waker belongs to its executor; the others are woken all the same
-            let _ = catch_unwind(AssertUnwindSafe(|| waker.wake()));
+            if let Err(payload) = catch_unwind(AssertUnwindSafe(|| waker.wake())) {
+                dispose(payload);
+            }
         }
         true
     }
@@ -152,6 +155,14 @@ impl Latch {
     }
 }
 
+/// Drops the payload of a caught panic. Its destructor may panic as well; what that panic carries
+/// is forgotten rather than dropped, so that no panic leaves here.
+fn dispose(payload: Box<dyn Any + Send>) {
+    if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
+        std::mem::forget(again);
+    }
+}
+
 /// The future that is ready once a latch is set.
 pub(crate) struct LatchFuture {
     latch: Arc<Latch>,
@@ -177,5 +188,27 @@ impl Drop for LatchFuture {
         if let Some(id) = self.id {
             self.latch.forget(id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Latch;
+
+    #[test]
+    fn a_follower_is_set_when_the_latch_is_set() {
+        let (latch, follower) = (Latch::new(), Latch::new());
+        latch.forward_to(&follower);
+        assert!(!follower.is_set());
+        latch.set();
+        assert!(follower.is_set());
+    }
+
+    #[test]
+    fn a_follower_of_a_latch_that_is_set_is_set_at_once() {
+        let (latch, follower) = (Latch::new(), Latch::new());
+        latch.set();
+        latch.forward_to(&follower);
+        assert!(follower.is_set());
     }
 }
