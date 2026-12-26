@@ -264,6 +264,9 @@ pub(crate) type Call<R> = Arc<dyn for<'a> Fn(Args<'a>) -> R + Send + Sync>;
 /// ```
 pub struct Functoid<R> {
     pub(crate) params: Vec<ParamInfo>,
+    /// How many of the parameters, from the first, the function receives; the others are
+    /// dependencies that are only made before it runs.
+    pub(crate) passed: usize,
     pub(crate) name: Arc<str>,
     pub(crate) identity: Identity,
     pub(crate) defects: Vec<String>,
@@ -274,6 +277,7 @@ impl<R> Clone for Functoid<R> {
     fn clone(&self) -> Functoid<R> {
         Functoid {
             params: self.params.clone(),
+            passed: self.passed,
             name: Arc::clone(&self.name),
             identity: self.identity.clone(),
             defects: self.defects.clone(),
@@ -300,6 +304,7 @@ impl<R: 'static> Functoid<R> {
         let identity = Identity::of_allocation(&value);
         Functoid {
             params: Vec::new(),
+            passed: 0,
             name: Arc::from("value"),
             identity,
             defects: Vec::new(),
@@ -335,6 +340,7 @@ impl<R: 'static> Functoid<R> {
     {
         let Functoid {
             params,
+            passed,
             name,
             identity,
             defects,
@@ -348,6 +354,7 @@ impl<R: 'static> Functoid<R> {
         );
         Functoid {
             params,
+            passed,
             name,
             identity,
             defects,
@@ -363,8 +370,13 @@ impl<R: 'static> Functoid<R> {
         let first = self.params.len();
         let total = first + other.params.len();
         let (left, right) = (self.call, other.call);
-        let call: Call<C> =
-            Arc::new(move |args| g(left(args.range(0, first)), right(args.range(first, total))));
+        let (left_passed, right_passed) = (self.passed, other.passed);
+        let call: Call<C> = Arc::new(move |args| {
+            g(
+                left(args.range(0, left_passed)),
+                right(args.range(first, first + right_passed)),
+            )
+        });
         let identity = Identity::composed(
             Composition::Map2,
             vec![
@@ -380,6 +392,7 @@ impl<R: 'static> Functoid<R> {
         defects.extend(other.defects);
         Functoid {
             params,
+            passed: total,
             name: Arc::from(format!("{}+{}", self.name, other.name)),
             identity,
             defects,
@@ -393,7 +406,7 @@ impl<R: 'static> Functoid<R> {
     }
 
     /// Declares a further dependency: the component of `T` is made before the functoid runs and
-    /// is not passed to it.
+    /// is not passed to it. A key that the functoid depends on already adds nothing.
     pub fn add_dependency<T: ?Sized + Send + Sync + 'static>(self) -> Functoid<R> {
         self.add_dependency_key(DIKey::of::<T>())
     }
@@ -407,16 +420,9 @@ impl<R: 'static> Functoid<R> {
     }
 
     /// Declares a further dependency on the component of a key; see
-    /// [`Functoid::add_dependency`].
+    /// [`Functoid::add_dependency`]. A key that the functoid depends on already adds nothing.
     pub fn add_dependency_key(mut self, key: DIKey) -> Functoid<R> {
-        // the added parameter has a slot among the arguments that the function never reads
-        let passed = self.params.len();
-        let inner = self.call;
-        self.call = Arc::new(move |args| inner(args.range(0, passed)));
-        self.params.push(ParamInfo {
-            key,
-            access: Access::OrderOnly,
-        });
+        add_dependency(&mut self.params, key);
         self
     }
 
@@ -556,6 +562,17 @@ pub(crate) fn annotate_type(
     }
 }
 
+/// Adds a dependency that is made first and not passed, unless the key is among the parameters
+/// already.
+pub(crate) fn add_dependency(params: &mut Vec<ParamInfo>, key: DIKey) {
+    if !params.iter().any(|param| param.key == key) {
+        params.push(ParamInfo {
+            key,
+            access: Access::OrderOnly,
+        });
+    }
+}
+
 pub(crate) fn signature(name: &str, params: &[ParamInfo]) -> String {
     let params: Vec<String> = params.iter().map(ParamInfo::to_string).collect();
     format!("{name}({})", params.join(", "))
@@ -624,7 +641,7 @@ impl<R> Inject<R, IsFunctoid> for Functoid<R> {
         self.defects.clone()
     }
     fn call(self, args: Args<'_>) -> R {
-        (self.call)(args)
+        (self.call)(args.range(0, self.passed))
     }
 }
 
@@ -668,8 +685,10 @@ macro_rules! arity {
             fn into_functoid(self) -> Functoid<R> {
                 #[allow(unused_variables)]
                 let call: Call<R> = Arc::new(move |args| (self)($($p::extract(args, $i)),*));
+                let params = vec![$(ParamInfo::of::<$p>()),*];
                 Functoid {
-                    params: vec![$(ParamInfo::of::<$p>()),*],
+                    passed: params.len(),
+                    params,
                     name: Arc::from(short_function_name(std::any::type_name::<F>())),
                     identity: Identity::of_function::<F, _>(&call),
                     defects: Vec::new(),

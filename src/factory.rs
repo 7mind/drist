@@ -59,8 +59,10 @@ macro_rules! factory {
                         (function)($($p::extract(args, $i),)* $($v),+)
                     })
                 });
+                let params = vec![$(ParamInfo::of::<$p>()),*];
                 Functoid {
-                    params: vec![$(ParamInfo::of::<$p>()),*],
+                    passed: params.len(),
+                    params,
                     name: Arc::from(format!("factory of {}", short_function_name(std::any::type_name::<F>()))),
                     identity,
                     defects: Vec::new(),

@@ -298,6 +298,7 @@ fn reference(target: DIKey) -> Provider {
             key: target,
             access: Access::Shared,
         }],
+        passed: 1,
         name: Arc::from("reference"),
         is_async: false,
         identity: Identity::of_allocation(&call),
@@ -321,6 +322,7 @@ fn provider(
             access: Access::Shared,
         });
     }
+    let passed = params.len();
     params.extend(deps.into_iter().map(|key| ParamInfo {
         key,
         access: Access::OrderOnly,
@@ -365,6 +367,7 @@ fn provider(
     });
     Provider {
         params,
+        passed,
         name,
         is_async: asynchronous,
         identity: Identity::of_allocation(&call),

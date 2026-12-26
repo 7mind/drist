@@ -335,6 +335,46 @@ fn compositions_of_the_same_functions_are_the_same_only_if_composed_alike() {
     assert_eq!(elements, [17, 31]);
 }
 
+/// More repetitions than a constructor could be wrapped in, one closure per repetition,
+/// without exhausting the stack when it is called or dropped.
+const REPEATED: usize = 20_000;
+
+#[test]
+fn a_dependency_that_is_declared_again_is_one_dependency() {
+    let mut bound = make::<Service>()
+        .from(Service::new)
+        .add_dependency::<dyn Repository>();
+    for _ in 0..REPEATED {
+        bound = bound.add_dependency::<Config>();
+    }
+    let module = module![
+        bound,
+        make::<Config>().from(|| Config {
+            dsn: "db".to_string()
+        }),
+        make::<dyn Repository>().from(|| InMemory),
+    ];
+    let service = module
+        .bindings()
+        .iter()
+        .find(|b| b.key() == &DIKey::of::<Service>())
+        .expect("the binding of Service");
+    let accesses: Vec<Access> = service.params().iter().map(|p| p.access()).collect();
+    assert_eq!(accesses, [Access::Shared, Access::OrderOnly]);
+    let described = drist::Injector::new()
+        .run(&module, (), |service: &Service| {
+            service.repository.describe()
+        })
+        .expect("a run");
+    assert_eq!(described, "memory");
+
+    let mut functoid = Functoid::of(|config: &Config| config.dsn.len());
+    for _ in 0..REPEATED {
+        functoid = functoid.add_dependency::<Config>();
+    }
+    assert_eq!(functoid.params().len(), 1);
+}
+
 #[test]
 fn composition_does_not_change_its_operands() {
     let a = stateless();

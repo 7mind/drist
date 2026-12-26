@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use crate::axis::{Choice, choices_string};
 use crate::component::{BoxError, BoxFuture, Erased, Outcome, Release, Settled, erase};
-use crate::functoid::{Access, Args, Functoid, Identity, ParamInfo, signature, unique_keys};
+use crate::functoid::{
+    Args, Functoid, Identity, ParamInfo, add_dependency, signature, unique_keys,
+};
 use crate::key::DIKey;
 use crate::module::Module;
 use crate::subcontext::SubcontextDef;
@@ -103,6 +105,8 @@ pub(crate) type ProviderCall = Arc<dyn for<'a> Fn(Args<'a>) -> Produced + Send +
 #[derive(Clone)]
 pub(crate) struct Provider {
     pub params: Vec<ParamInfo>,
+    /// How many of the parameters, from the first, the function receives.
+    pub passed: usize,
     pub name: Arc<str>,
     pub is_async: bool,
     pub identity: Identity,
@@ -118,6 +122,7 @@ impl Provider {
     {
         let Functoid {
             params,
+            passed,
             name,
             identity,
             defects: _,
@@ -137,6 +142,7 @@ impl Provider {
         });
         Provider {
             params,
+            passed,
             name,
             is_async: R::ASYNC,
             identity,
@@ -150,6 +156,7 @@ impl Provider {
         let erased = erase(component);
         Provider {
             params: Vec::new(),
+            passed: 0,
             name: Arc::from("value"),
             is_async: false,
             identity,
@@ -171,15 +178,15 @@ impl Provider {
         signature(&self.name, &self.params)
     }
 
-    /// Adds a dependency that is made first and not passed.
+    /// Adds a dependency that is made first and not passed, unless the key is among the
+    /// parameters already.
     pub fn add_dependency(&mut self, key: DIKey) {
-        let passed = self.params.len();
-        let inner = Arc::clone(&self.call);
-        self.call = Arc::new(move |args| inner(args.range(0, passed)));
-        self.params.push(ParamInfo {
-            key,
-            access: Access::OrderOnly,
-        });
+        add_dependency(&mut self.params, key);
+    }
+
+    /// Calls the function with the components of its parameters, in order.
+    pub fn produce(&self, arguments: &[Erased]) -> Produced {
+        (self.call)(Args::new(&arguments[..self.passed]))
     }
 }
 

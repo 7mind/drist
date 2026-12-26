@@ -89,7 +89,7 @@ async fn call(
     .unwrap_or_else(|missing| {
         panic!("drist: internal error: the plan runs {key} before {missing}, which it needs")
     });
-    let produced = match (provider.call)(Args::new(&arguments)) {
+    let produced = match provider.produce(&arguments) {
         Produced::Ready(made) => made,
         Produced::Pending(future) => future.await,
     };

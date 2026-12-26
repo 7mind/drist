@@ -7,7 +7,6 @@ use std::sync::{Arc, Weak};
 use crate::binding::{Binding, BindingData, BindingKind, MadeErased, Origin, Produced, Provider};
 use crate::component::{Erased, KeyMarker, erase, unerase};
 use crate::error::{Error, ProvisioningError, ProvisioningFailure, SubcontextError};
-use crate::functoid::Args;
 use crate::key::DIKey;
 use crate::locator::{Locator, LocatorInner};
 use crate::module::Module;
@@ -153,7 +152,7 @@ impl SubcontextCore {
             })
             .collect();
         let extracting = caught(async {
-            match (extract.call)(Args::new(&arguments)) {
+            match extract.produce(&arguments) {
                 Produced::Ready(made) => made,
                 Produced::Pending(future) => future.await,
             }
