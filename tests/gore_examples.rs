@@ -2,6 +2,7 @@
 //!
 //! Not ported: `ExampleFork` and `ExampleFactory` (neither `Fork` nor `Factory` is in the
 //! library).
+#![cfg(feature = "macros")]
 
 #[macro_use]
 mod support;

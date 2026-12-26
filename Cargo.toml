@@ -27,6 +27,14 @@ ctrlc = { version = "3.5.4", features = ["termination"], optional = true }
 # reads the recorded corpora under tests/corpus
 flate2 = "1"
 
+[[example]]
+name = "quickstart"
+required-features = ["macros"]
+
+[[example]]
+name = "roles_shop"
+required-features = ["macros"]
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"

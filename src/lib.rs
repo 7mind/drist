@@ -13,9 +13,11 @@ mod component;
 mod dsl;
 mod error;
 mod factory;
+mod fork;
 mod functoid;
 mod issue;
 mod key;
+mod latch;
 mod locator;
 mod module;
 mod plan;
@@ -44,6 +46,7 @@ pub use error::{
     ProvisioningFailure, ReleaseError, ReleaseErrors, ReleaseFailure, SubcontextError,
 };
 pub use factory::FactoryFn;
+pub use fork::{Fiber, FiberError, StopToken, fork};
 pub use functoid::{
     Access, Borrowable, FirstParam, Functoid, Inject, IntoFunctoid, Param, ParamInfo,
 };
