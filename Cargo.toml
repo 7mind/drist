@@ -17,7 +17,7 @@ categories = ["rust-patterns"]
 default = ["macros", "signals"]
 # #[drist::interface], #[derive(Axis)] and #[derive(Component)]
 macros = ["dep:drist-macros"]
-# drist::roles::main handles SIGINT and SIGTERM
+# drist::roles::main handles SIGINT, SIGTERM and SIGHUP
 signals = ["dep:ctrlc"]
 
 [dependencies]
