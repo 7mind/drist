@@ -321,14 +321,20 @@ impl Injector {
         activation: impl Into<Activation>,
         function: &F,
     ) -> Result<(Plan, Vec<ParamInfo>), Error> {
+        let activation: Activation = activation.into();
         let defects = function.defects();
         if !defects.is_empty() {
-            let errors = defects.into_iter().map(|message| DefinitionError {
+            // the mistakes of the module first, as planning would report them
+            let mut errors = match planner::validated_space(module, &[activation.choices()]) {
+                Ok(_) => Vec::new(),
+                Err(DefinitionErrors(errors)) => errors,
+            };
+            errors.extend(defects.into_iter().map(|message| DefinitionError {
                 key: None,
                 origin: None,
                 message,
-            });
-            return Err(Error::Definition(DefinitionErrors(errors.collect())));
+            }));
+            return Err(Error::Definition(DefinitionErrors(errors)));
         }
         let params = function.params();
         let roots = Roots::keys_of(unique_keys(params.iter().map(|p| p.key.clone())));

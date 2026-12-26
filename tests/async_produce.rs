@@ -621,3 +621,23 @@ fn a_dropped_locator_runs_the_releases_before_a_skipped_one_whose_capture_panics
     drop(locator);
     assert_eq!(journal.take(), ["first released"]);
 }
+
+#[test]
+fn a_run_reports_the_mistakes_of_the_module_and_of_its_function_together() {
+    let module = module![make::<u8>().from(|| 1u8).annotate_arg(10, "x")];
+    let injector = Injector::new();
+    let function = || Functoid::of(|| ()).annotate_arg(11, "y");
+    let asynchronous = || Functoid::of(|| async {}).annotate_arg(11, "y");
+    let outcomes = [
+        injector.run(&module, (), function()),
+        block_on(injector.run_async(&module, (), asynchronous())),
+    ];
+    for outcome in outcomes {
+        let Err(Error::Definition(errors)) = outcome else {
+            panic!("definition errors")
+        };
+        assert_eq!(errors.0.len(), 2, "{errors}");
+        assert_eq!(errors.0[0].key, Some(DIKey::of::<u8>()));
+        assert_eq!(errors.0[1].key, None);
+    }
+}
