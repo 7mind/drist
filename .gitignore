@@ -6,3 +6,5 @@
 /debug/
 # drafts and working notes: local only, never committed
 /docs/drafts/
+# compiled Python of tools/mutants
+__pycache__/
