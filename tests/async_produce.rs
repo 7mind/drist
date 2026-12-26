@@ -558,3 +558,66 @@ fn produce_async_runs_on_another_thread() {
         .expect("the releases succeed");
     assert_eq!(j.take(), ["open a", "open b", "close b", "close a"]);
 }
+
+/// A panic payload, or a captured value, whose destructor panics.
+struct PanicsWhenDropped;
+
+impl Drop for PanicsWhenDropped {
+    fn drop(&mut self) {
+        panic!("dropped");
+    }
+}
+
+#[test]
+fn a_release_whose_panic_carries_a_value_that_panics_when_dropped_is_one_that_failed() {
+    let journal = Journal::new();
+    let written = journal.clone();
+    let module = module![
+        make::<String>().from(move || {
+            let written = written.clone();
+            Lifecycle::new("first".to_string(), move || written.write("first released"))
+        }),
+        make::<u8>().from(|_: &String| {
+            Lifecycle::new(1u8, || -> () { std::panic::panic_any(PanicsWhenDropped) })
+        }),
+    ];
+    let injector = Injector::new();
+    let plan = injector
+        .plan(&module, (), Roots::of::<u8>())
+        .expect("a plan");
+    let errors = injector
+        .produce(&plan)
+        .expect("a locator")
+        .close()
+        .expect_err("the release panicked");
+    assert_eq!(errors.0.len(), 1);
+    assert_eq!(errors.0[0].key, DIKey::of::<u8>());
+    assert!(matches!(
+        &errors.0[0].failure,
+        ReleaseFailure::Failed(cause) if cause.is::<drist::PanicError>()
+    ));
+    assert_eq!(journal.take(), ["first released"]);
+}
+
+#[test]
+fn a_dropped_locator_runs_the_releases_before_a_skipped_one_whose_capture_panics_when_dropped() {
+    let journal = Journal::new();
+    let written = journal.clone();
+    let module = module![
+        make::<String>().from(move || {
+            let written = written.clone();
+            Lifecycle::new("first".to_string(), move || written.write("first released"))
+        }),
+        make::<u8>().from(|_: &String| {
+            let captured = PanicsWhenDropped;
+            AsyncLifecycle::new(1u8, move || async move { drop(captured) })
+        }),
+    ];
+    let injector = Injector::new();
+    let plan = injector
+        .plan(&module, (), Roots::of::<u8>())
+        .expect("a plan");
+    let locator = block_on(injector.produce_async(&plan)).expect("a locator");
+    drop(locator);
+    assert_eq!(journal.take(), ["first released"]);
+}

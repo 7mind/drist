@@ -189,3 +189,24 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
         }
     }
 }
+
+/// A panic payload whose destructor panics as well.
+struct PanicsWhenDropped;
+
+impl Drop for PanicsWhenDropped {
+    fn drop(&mut self) {
+        panic!("the payload is dropped");
+    }
+}
+
+#[test]
+fn a_worker_whose_panic_carries_a_value_that_panics_when_dropped_has_finished() {
+    let lifecycle =
+        fork(|_: StopToken| -> () { std::panic::panic_any(PanicsWhenDropped) }).expect("a thread");
+    let fiber = lifecycle.into_value();
+    let outcome = fiber.wait_timeout(std::time::Duration::from_secs(10));
+    assert!(
+        matches!(outcome, Some(Err(FiberError::Panicked(_)))),
+        "{outcome:?}"
+    );
+}

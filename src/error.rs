@@ -50,7 +50,7 @@ impl fmt::Display for DefinitionErrors {
 impl std::error::Error for DefinitionErrors {}
 
 use crate::binding::Binding;
-use crate::component::BoxError;
+use crate::component::{BoxError, dispose};
 use crate::issue::PlanningError;
 use crate::verify::Report;
 
@@ -69,6 +69,7 @@ impl PanicError {
         } else {
             "a value that is no text".to_string()
         };
+        dispose(payload);
         PanicError { message }
     }
 

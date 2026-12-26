@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::task::{Context, Poll};
 
-use crate::component::{BoxError, BoxFuture, Erased, Release, unerase};
+use crate::component::{BoxError, BoxFuture, Erased, Release, dispose, unerase};
 use crate::error::{LookupError, PanicError, ReleaseError, ReleaseErrors, ReleaseFailure};
 use crate::key::DIKey;
 use crate::plan::Plan;
@@ -166,7 +166,12 @@ impl LocatorInner {
                 Undo::Acquired(key, Release::Sync(release)) => {
                     (key, guarded(release).map_err(ReleaseFailure::Failed))
                 }
-                Undo::Acquired(key, Release::Async(_)) => (key, Err(ReleaseFailure::NeedsAsync)),
+                Undo::Acquired(key, Release::Async(release)) => {
+                    // what the skipped release captured goes now, and the releases before it
+                    // still run
+                    dispose(release);
+                    (key, Err(ReleaseFailure::NeedsAsync))
+                }
             };
             if let Err(failure) = outcome {
                 errors.push(ReleaseError { key, failure });

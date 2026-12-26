@@ -22,6 +22,17 @@ pub(crate) fn erase<K: ?Sized + Send + Sync + 'static>(component: Arc<K>) -> Era
     Arc::new(component)
 }
 
+/// Drops a value of the application while the library cleans up. A panic of its destructor
+/// stays here, and what that panic carries is forgotten, not dropped: its destructor could
+/// panic as well.
+pub(crate) fn dispose<T>(value: T) {
+    if let Err(payload) =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(value)))
+    {
+        std::mem::forget(payload);
+    }
+}
+
 /// The component as the type of its key. The planner selects bindings by key and a binding
 /// produces the type of its key, so a mismatch is a defect of the library.
 pub(crate) fn unerase<K: ?Sized + Send + Sync + 'static>(component: &Erased) -> &Arc<K> {
@@ -242,7 +253,9 @@ impl<T> Drop for Lifecycle<T> {
         if let Some(release) = self.release.take() {
             // The value never became a component, so nothing will ask for this release again.
             // What it returns has nowhere to go, and a panic of it must not meet another.
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(release));
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(release)) {
+                dispose(payload);
+            }
         }
     }
 }
