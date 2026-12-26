@@ -414,8 +414,9 @@ a failure.
 ## Limits
 
 - The launcher could not be compared with the Scala implementation by recording, as the parser
-  was: upstream needs an effect type, configuration and its logger to run. The tests of upstream's
-  `RoleAppTest` that are in scope are transcribed instead (`tests/roles.rs`).
+  was: upstream needs an effect type, configuration and its logger to run. It is checked by tests
+  of its own (`tests/roles.rs`, `tests/roles_async.rs`, `tests/roles_check.rs`), which include the
+  role examples of Gore; upstream's `RoleAppTest` was not transcribed.
 - There are no configuration files.
 - An option cannot be declared as required or as repeatable: a role reads the first value with
   `find_value` or all of them with `find_values`. A repeated `-ll` or `-lf` uses the first value.
