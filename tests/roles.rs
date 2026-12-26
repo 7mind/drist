@@ -610,6 +610,72 @@ fn the_launcher_logs_what_it_does_at_the_level_and_in_the_format_asked_for() {
 
 /// The logger of the launcher is the default logger of the application; an application that
 /// binds its own keeps its own.
+/// Reads the fields of a line of the text log whose message is one word: the words after the
+/// message, each `name=value`, where a quoted name or value may contain spaces and equals signs.
+fn text_fields(line: &str) -> Vec<(String, String)> {
+    const WORDS_BEFORE_FIELDS: usize = 3;
+    let mut words: Vec<(Option<String>, String)> = Vec::new();
+    let (mut name, mut text) = (None, String::new());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' => words.push((name.take(), std::mem::take(&mut text))),
+            '=' if name.is_none() => name = Some(std::mem::take(&mut text)),
+            '"' => {
+                while let Some(c) = chars.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => match chars.next() {
+                            Some('n') => text.push('\n'),
+                            Some('r') => text.push('\r'),
+                            Some(c) => text.push(c),
+                            None => panic!("a quote ends in an escape: {line:?}"),
+                        },
+                        c => text.push(c),
+                    }
+                }
+            }
+            c => text.push(c),
+        }
+    }
+    words.push((name, text));
+    words
+        .into_iter()
+        .skip(WORDS_BEFORE_FIELDS)
+        .map(|(name, value)| {
+            (
+                name.unwrap_or_else(|| panic!("not a field: {value:?}")),
+                value,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_entry_of_the_text_log_is_one_line_with_the_fields_it_was_given() {
+    let buffer = Buffer::new();
+    let log = Logger::new(buffer.clone(), Level::Info, Format::Text);
+    log.info("msg\nFAKE", &[("k\nFAKE", &"abc")]);
+    log.info(
+        "carriage\rreturn",
+        &[("x y=z", &"v w"), ("a=b", &"c"), ("plain", &1)],
+    );
+    let contents = buffer.contents();
+    let lines: Vec<&str> = contents.lines().collect();
+    assert_eq!(lines.len(), 2, "{contents:?}");
+    assert!(!contents.contains('\r'), "{contents:?}");
+    let field = |name: &str, value: &str| (name.to_string(), value.to_string());
+    assert_eq!(text_fields(lines[0]), [field("k\nFAKE", "abc")]);
+    assert_eq!(
+        text_fields(lines[1]),
+        [
+            field("x y=z", "v w"),
+            field("a=b", "c"),
+            field("plain", "1")
+        ]
+    );
+}
+
 #[test]
 fn roles_log_with_the_logger_of_the_launcher_unless_they_bind_their_own() {
     let j = Journal::new();
