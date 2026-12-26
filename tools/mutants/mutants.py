@@ -854,22 +854,23 @@ entry('definitions', 'override: what is overridden is kept', MODULE_RS,
 # those of the receiver."
 entry('definitions', 'override: modifications and elements of an overridden key are dropped',
       MODULE_RS,
-      '''            let replaced = replaces(binding.kind())
-                && binding.defects().is_empty()''',
-      '''            let replaced = true
-                && binding.defects().is_empty()''', DEFINITIONS)
+      '''            _ => false,
+        };''',
+      '''            _ => true,
+        };''', DEFINITIONS)
 
 # overridden_by: "when over makes a key or declares it as a set" -- only those replace.
 entry('definitions', 'override: an element or a modification in over replaces a binding',
       MODULE_RS,
-      '''                && over.bindings_of(binding.key()).any(|b| replaces(b.kind()));''',
-      '''                && over.bindings_of(binding.key()).any(|_b| true);''', DEFINITIONS)
+      '''            BindingKind::Make => matches!(by.kind(), BindingKind::Make | BindingKind::Set),''',
+      '''            BindingKind::Make => true,''', DEFINITIONS)
 
 # overridden_by: "A faulty definition is never dropped: its mistake must be reported."
 entry('definitions', 'override: a faulty definition is dropped', MODULE_RS,
-      '''                && binding.defects().is_empty()
-                && !over.data.contains(binding)''',
-      '''                && !over.data.contains(binding)''', DEFINITIONS)
+      '''            let replaced = binding.defects().is_empty()
+                && !over''',
+      '''            let replaced = true
+                && !over''', DEFINITIONS)
 
 # overridden_by: "A definition that over has too stays where it is, so that overriding twice
 # changes nothing."
@@ -1037,28 +1038,29 @@ entry('functoid', 'map2: the mistakes of the second are lost', FUNCTOID_RS,
 # Binding: "the same implementation" -- a functoid mapped by another function is another
 # computation.
 entry('functoid', 'map: a mapped functoid is the same definition as the one it maps', FUNCTOID_RS,
-      '''            Identity::composed(&[&identity, &Identity::of_function::<G, _>(&call)], &call);''',
-      '''            Identity::composed(&[&identity], &call);''', FUNCTOID + [['--test', 'requirements_definitions']])
+      '''            vec![identity, Identity::of_function::<G, _>(&call)],''',
+      '''            vec![identity],''', FUNCTOID + [['--test', 'requirements_definitions']])
 
-# Binding: a part with state makes the composition one with state.
-entry('functoid', 'composition: a part with state is identified by the types of the others',
+# Binding: "one with state ... is the same only as that instance" -- a part with state makes the
+# composition one with state, so two compositions of the same part are two definitions.
+entry('functoid', 'composition: compositions of one part with state are one definition',
       FUNCTOID_RS,
-      '''                Identity::Instance(_) => return Identity::of_allocation(allocation),''',
-      '''                Identity::Instance(_) => {}''', FUNCTOID + [['--test', 'requirements_definitions']])
+      '''            .any(|part| matches!(part, Identity::Instance(_)))''',
+      '''            .any(|part| false && matches!(part, Identity::Instance(_)))''', FUNCTOID + [['--test', 'requirements_definitions']])
 
 # Make::from_resource: the release is part of the implementation of the binding.
 entry('functoid', 'resource: two releases of one acquisition are one definition', DSL_RS,
-      '''        let identity = Identity::composed(&[&identity, &release_identity], &call);''',
-      '''        let identity = Identity::composed(&[&identity], &call);''', FUNCTOID + [['--test', 'requirements_definitions']])
+      '''            vec![identity, release_identity],''',
+      '''            vec![identity],''', FUNCTOID + [['--test', 'requirements_definitions']])
 
 # Access::OrderOnly: "The component is made first and is not passed"; an added dependency is
 # told apart from a parameter.
 entry('functoid', 'add_dependency: an added dependency is a parameter that receives a handle',
       FUNCTOID_RS,
-      '''        self.params.push(ParamInfo {
+      '''        params.push(ParamInfo {
             key,
             access: Access::OrderOnly,''',
-      '''        self.params.push(ParamInfo {
+      '''        params.push(ParamInfo {
             key,
             access: Access::Shared,''', FUNCTOID)
 
@@ -1102,15 +1104,15 @@ entry('functoid', 'annotate_type: a named parameter of the type is renamed', FUN
 # Injector::run: a functoid with mistakes is reported as a definition error before planning.
 entry('functoid', 'run: the mistakes of the function are not reported', PRODUCE_RS,
       '''        if !defects.is_empty() {
-            let errors''',
+            // the mistakes''',
       '''        if false && !defects.is_empty() {
-            let errors''', FUNCTOID + [['--test', 'gore_produce']])
+            // the mistakes''', FUNCTOID + [['--test', 'gore_produce']])
 
 # Make::from_factory: "everything else the function needs is a dependency of the factory, taken
 # from the object graph once, when the factory is made."
 entry('functoid', 'factory: what the function needs is not a dependency of the factory', FACTORY_RS,
-      '''                    params: vec![$(ParamInfo::of::<$p>()),*],''',
-      '''                    params: Vec::new(),''', FACTORY)
+      '''                let params = vec![$(ParamInfo::of::<$p>()),*];''',
+      '''                let params: Vec<ParamInfo> = Vec::new();''', FACTORY)
 
 
 
@@ -1233,8 +1235,8 @@ entry('provisioning', 'locator: a panic of an asynchronous release escapes close
 
 # Locator::close: "An asynchronous release does not run and is reported".
 entry('provisioning', 'locator: an asynchronous release that cannot run is not reported', LOCATOR_RS,
-      '''                Undo::Acquired(key, Release::Async(_)) => (key, Err(ReleaseFailure::NeedsAsync)),''',
-      '''                Undo::Acquired(key, Release::Async(_)) => (key, Ok(())),''', ASYNC)
+      '''                    (key, Err(ReleaseFailure::NeedsAsync))''',
+      '''                    (key, Ok(()))''', ASYNC)
 
 # Locator::close_async: "awaiting the asynchronous releases".
 entry('provisioning', 'locator: close_async does not run the asynchronous releases', LOCATOR_RS,
@@ -1275,14 +1277,21 @@ entry('provisioning', 'locator: dropping a locator releases nothing', LOCATOR_RS
 
 # Lifecycle::map: "If the function panics, the release runs before the panic continues."
 entry('provisioning', 'lifecycle: map leaks the release when its function panics', COMPONENT_RS,
-      '''            let _ = release();''',
-      '''            drop(release);''', FUNCTOID + [['--test', 'gore_produce']])
+      '''        let mapped = f(value);
+        Lifecycle {
+            value: Some(mapped),
+            release: self.release.take(),''',
+      '''        let release = self.release.take();
+        let mapped = f(value);
+        Lifecycle {
+            value: Some(mapped),
+            release,''', FUNCTOID + [['--test', 'gore_produce']] + [['--test', 'lifecycle']])
 
 # Lifecycle: "The release runs once, when the locator that holds the component is closed or
 # dropped".
 entry('provisioning', 'lifecycle: the release of a lifecycle is dropped', COMPONENT_RS,
-      '''            release: self.release.map(Release::Sync),''',
-      '''            release: self.release.and(None),''', PRODUCE + [['--test', 'fork']])
+      '''            release: release.map(Release::Sync),''',
+      '''            release: release.and(None),''', PRODUCE + [['--test', 'fork']] + [['--test', 'lifecycle']])
 
 # AsyncLifecycle: "A component that is bound to an AsyncLifecycle makes its plan asynchronous".
 entry('provisioning', 'lifecycle: an asynchronous lifecycle does not make the plan asynchronous',
@@ -1381,29 +1390,26 @@ entry('subcontext', 'extract: a panic of the extractor does not await the asynch
 
 # Run::run: "What the function returns is returned, unless a release fails."
 entry('subcontext', 'run: a failed release of a run is not reported', SUBCONTEXT_RS,
-      '''        child.close()?;''',
-      '''        let _ = child.close();''', SUBCONTEXT + [['--test', 'requirements_runs']])
+      '''        closed?;
+        Ok(result)''',
+      '''        drop(closed);
+        Ok(result)''', SUBCONTEXT + [['--test', 'requirements_runs']])
 
 # Run::run_async: the same, the releases awaited.
 entry('subcontext', 'run: a failed asynchronous release of a run is not reported', SUBCONTEXT_RS,
-      '''                closed(child.inner().close_async().await)?;''',
-      '''                let _ = closed(child.inner().close_async().await);''', SUBCONTEXT + [['--test', 'requirements_runs']])
+      '''                closed(released)?;''',
+      '''                let _ = closed(released);''', SUBCONTEXT + [['--test', 'requirements_runs']])
 
 # Run::run_async: "what the function returns is awaited before the components of the run are
 # released" -- also when its future panics, the asynchronous releases are awaited.
 entry('subcontext', 'run: a panic of the function of run_async does not await the releases',
       SUBCONTEXT_RS,
-      '''            Err(panic) => {
-                let _ = child.inner().close_async().await;
-                resume_unwind(panic)
-            }
-        }
-    }
-}''',
-      '''            Err(panic) => resume_unwind(panic),
-        }
-    }
-}''', SUBCONTEXT + [['--test', 'requirements_runs']])
+      '''        let released = child.inner().close_async().await;''',
+      '''        let released = if outcome.is_ok() {
+            child.inner().close_async().await
+        } else {
+            Vec::new()
+        };''', SUBCONTEXT + [['--test', 'requirements_runs']])
 
 
 # ======================================================================================
@@ -1485,14 +1491,14 @@ entry('verify', 'failure: the counterexample is the partial activation', VERIFY_
 
 # Report::unused: "bindings named in a failure are left out."
 entry('verify', 'unused: a binding that a failure names is listed as unused too', VERIFY_RS,
-      '''        if !named.contains(&index)''',
-      '''        if true''', VERIFY)
+      '''        let known = named.iter().chain(&used).any(|other| *other == binding);''',
+      '''        let known = used.iter().any(|other| *other == binding);''', VERIFY + [['--test', 'lifecycle']])
 
 # Gore "Subcontexts": "A module that serves several subcontexts is a scope in each of them; a
 # binding of it is unused only if none of them selects it."
 entry('verify', 'unused: a binding that another subcontext selects is listed as unused', VERIFY_RS,
-      '''            && !used.iter().any(same)''',
-      '''            && true''', VERIFY + [['--test', 'gore_subcontext']])
+      '''        let known = named.iter().chain(&used).any(|other| *other == binding);''',
+      '''        let known = named.iter().any(|other| *other == binding);''', VERIFY + [['--test', 'gore_subcontext']] + [['--test', 'lifecycle']])
 
 
 # ======================================================================================
@@ -2103,3 +2109,131 @@ entry('latch', 'poll: a future polled again keeps the waker of its first poll', 
 entry('latch', 'wait_timeout: a wait that timed out says the latch is set', LATCH_RS,
       '''                    _ => return false,''',
       '''                    _ => return true,''', [['--test', 'fork']] + LATCH + [['--test', 'requirements_roles']])
+
+
+# ======================================================================================
+# the corrections of the core after its review: behaviour that the rustdoc states now
+# ======================================================================================
+
+# Lifecycle: "A Lifecycle that is dropped before it became a component runs its release".
+entry('provisioning', 'lifecycle: a lifecycle dropped before it became a component releases nothing',
+      COMPONENT_RS,
+      '''        if let Some(release) = self.release.take() {
+            // The value never became a component''',
+      '''        if let Some(release) = self.release.take().filter(|_| false) {
+            // The value never became a component''', [['--test', 'lifecycle']] + PRODUCE)
+
+# ProvisioningFailure::LocalNotGiven: produce refuses a plan with a local dependency that was not
+# given, before anything is acquired; a local is never taken from a parent.
+entry('provisioning', 'produce: a plan with a local dependency that was not given is executed',
+      PRODUCE_RS,
+      '''        if !preset.iter().any(|(given, _)| *given == key) {''',
+      '''        if false && !preset.iter().any(|(given, _)| *given == key) {''',
+      [['--test', 'lifecycle']] + PRODUCE + SUBCONTEXT)
+
+# Binding: two composed functoids are one definition only if composed alike: the identity of a
+# composition records its structure, not a flat list of its parts.
+entry('functoid', 'composition: a composition is identified by the flat list of its parts',
+      FUNCTOID_RS,
+      '''            Identity::Composed(composition, parts)''',
+      '''            Identity::Composed(
+                composition,
+                parts
+                    .into_iter()
+                    .flat_map(|part| match part {
+                        Identity::Composed(_, inner) => inner,
+                        other => vec![other],
+                    })
+                    .collect(),
+            )''', FUNCTOID)
+
+# many: an element binding without the declaration of its set still makes the set.
+entry('definitions', 'sets: an element without the declaration of its set cannot assemble it',
+      DSL_RS,
+      '''        draft.assemble = self.declaration.assemble;''',
+      '''        let _ = self.declaration.assemble;''', DEFINITIONS + [['--test', 'lifecycle']])
+
+# Functoid::add_dependency: "A key that the functoid depends on already adds nothing."
+entry('functoid', 'add_dependency: a dependency declared again is a second dependency', FUNCTOID_RS,
+      '''    if !params.iter().any(|param| param.key == key) {''',
+      '''    if true {''', FUNCTOID)
+
+# Report::failures: "The defects found, each once" -- each cycle is named in its own failure.
+entry('verify', 'failure: every cycle failure names the first cycle planning met', VERIFY_RS,
+      '''            same_cycle(&issue.cycle, &finding.issue.cycle)''',
+      '''            same_cycle(&issue.cycle, &issue.cycle)''', VERIFY + [['--test', 'lifecycle']])
+
+# MakeSubcontext::local: a local dependency declared twice is declared once.
+entry('definitions', 'subcontext: a local dependency declared twice is two', DSL_RS,
+      '''        if !self.def.locals.contains(&key) {''',
+      '''        if true {''', DEFINITIONS + SUBCONTEXT + [['--test', 'lifecycle']])
+
+# Module::overridden_by, Module::validate: a set overridden by a single binding is a definition
+# error, also an empty one: the declaration of the set stays.
+entry('definitions', 'override: an empty set overridden by a single binding is replaced', MODULE_RS,
+      '''            BindingKind::Set => by.kind() == BindingKind::Set,''',
+      '''            BindingKind::Set => matches!(by.kind(), BindingKind::Make | BindingKind::Set),''',
+      DEFINITIONS + [['--test', 'lifecycle']])
+
+# Injector::run: the mistakes of the module and of its function are reported together.
+entry('functoid', 'run: the mistakes of the module are left out beside those of the function',
+      PRODUCE_RS,
+      '''                Err(DefinitionErrors(errors)) => errors,''',
+      '''                Err(DefinitionErrors(_)) => Vec::new(),''',
+      FUNCTOID + [['--test', 'gore_produce'], ['--test', 'lifecycle']])
+
+# Activation: "It prints as axis:choice, axis:choice in the order of the names" -- of the axes,
+# then of the choices.
+entry('definitions', 'activation: the text is sorted as text', AXIS_RS,
+      '''    sorted.sort_by_key(|choice| (choice.axis.name, choice.name()));''',
+      '''    sorted.sort_by_key(|choice| choice.to_string());''', AXES + [['--test', 'lifecycle']])
+
+# Run::run: what the run produced is let go of after its release, like a component.
+entry('subcontext', 'extract: what a run extracted is let go of before its release', SUBCONTEXT_RS,
+      '''        let closed = child.close();
+        drop(component);''',
+      '''        drop(component);
+        let closed = child.close();''', SUBCONTEXT + [['--test', 'lifecycle'], ['--test', 'destructors']])
+
+# Locator: a destructor that panics while the locator lets go of what it was given (preset, or
+# left by a failed step) is a release that failed.
+entry('provisioning', 'locator: a destructor that panics while the rest is let go of is not reported',
+      LOCATOR_RS,
+      '''                drop(component);
+                Ok(())
+            });
+            if let Err(cause) = outcome {''',
+      '''                drop(component);
+                Ok(())
+            });
+            if let Some(Err(cause)) = Some(outcome).filter(|_| false) {''',
+      [['--test', 'destructors']] + PRODUCE + SUBCONTEXT)
+
+# Subcontext::is_async: whether a run has to be awaited, counting the extracting function.
+entry('subcontext', 'is_async: an asynchronous extractor is not counted', SUBCONTEXT_RS,
+      '''        !self.core.async_steps().is_empty()''',
+      '''        !self.core.plan.async_steps().is_empty()''', SUBCONTEXT + [['--test', 'lifecycle']])
+
+# #[interface]: a trait with a 'static bound is borrowed as itself (`dyn Trait` is `'static`).
+entry('macros', "interface: a trait with a 'static bound is borrowed with a shorter lifetime",
+      MACRO_INTERFACE_RS,
+      '''    let outer = (!is_static(definition)).then_some(&outer);''',
+      '''    let outer = Some(&outer);''', MACROS)
+
+# #[interface]: the same, for `where Self: 'static`.
+entry('macros', "interface: where Self: 'static is not seen", MACRO_INTERFACE_RS,
+      '''                    is_self(&predicate.bounded_ty) && names_static(&predicate.bounds)''',
+      '''                    false && is_self(&predicate.bounded_ty) && names_static(&predicate.bounds)''',
+      MACROS)
+
+# derive(Component): a field of type &'static T is accepted and receives a copy of the component.
+entry('macros', "component: a &'static field is refused", MACRO_COMPONENT_RS,
+      '''        Type::Reference(reference)
+            if reference.mutability.is_none()''',
+      '''        Type::Reference(reference)
+            if false && reference.mutability.is_none()''', MACROS)
+
+# derive(Component): a field that borrows with any other lifetime is refused.
+entry('macros', 'component: a borrow of another lifetime is accepted', MACRO_COMPONENT_RS,
+      '''                    .is_some_and(|lifetime| lifetime.ident == "static") =>''',
+      '''                    .is_some_and(|_lifetime| true) =>''', MACROS)
