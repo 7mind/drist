@@ -77,7 +77,7 @@ fn upstream_view(built: &Built, plan: &drist::Plan) -> String {
         let name = step.key().name().expect("every key of a model is named");
         let id = |b: &drist::Binding| {
             built
-                .id(b)
+                .oracle_name(b)
                 .unwrap_or_else(|| panic!("{b} is not a binding of the model"))
                 .to_string()
         };

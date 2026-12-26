@@ -166,9 +166,10 @@ impl Model {
 /// for a set, named after the key of the model.
 pub struct Built {
     pub module: Module,
-    /// The binding of the module behind every binding of the model, with its id; an element
-    /// that refers to another key has the id `ref:<key>` or `weak:<key>`.
-    pub ids: Vec<(Binding, String)>,
+    /// The binding of the module behind every binding of the model, with its id and the name the
+    /// oracle gives it: its id, or `ref:<key>` or `weak:<key>` for an element that refers to
+    /// another key.
+    pub ids: Vec<(Binding, String, String)>,
     pub axes: BTreeMap<String, AxisInfo>,
     /// How often a constructor or a modification ran.
     pub calls: Arc<AtomicUsize>,
@@ -206,8 +207,16 @@ impl Built {
     pub fn id(&self, binding: &Binding) -> Option<&str> {
         self.ids
             .iter()
-            .find(|(b, _)| b == binding)
-            .map(|(_, id)| id.as_str())
+            .find(|(b, _, _)| b == binding)
+            .map(|(_, id, _)| id.as_str())
+    }
+
+    /// The name that the oracle gives a binding of the module.
+    pub fn oracle_name(&self, binding: &Binding) -> Option<&str> {
+        self.ids
+            .iter()
+            .find(|(b, _, _)| b == binding)
+            .map(|(_, _, name)| name.as_str())
     }
 
     fn depend<R: 'static>(&self, mut functoid: Functoid<R>, deps: &[String]) -> Functoid<R> {
@@ -291,12 +300,14 @@ pub fn build(model: &Model) -> Built {
             }
         };
         // an element that refers to another key is known by what it refers to
-        let id = match &b.reference {
+        let oracle_name = match &b.reference {
             None => b.id.clone(),
             Some((target, false)) => format!("ref:{target}"),
             Some((target, true)) => format!("weak:{target}"),
         };
-        built.ids.push((bindings[at].clone(), id));
+        built
+            .ids
+            .push((bindings[at].clone(), b.id.clone(), oracle_name));
         module = module.with(bindings);
     }
     built.module = module;
@@ -472,6 +483,8 @@ pub struct GenOptions {
     pub mutators: bool,
     pub max_keys: usize,
     pub max_axes: usize,
+    /// Whether an element of a set may be the component of a later key, weak or not.
+    pub references: bool,
 }
 
 /// A random acyclic model: keys `k<i>` or sets `s<i>`, each depending only on keys after it,
@@ -523,13 +536,24 @@ pub fn generate(r: &mut Rng, id: &str, o: &GenOptions) -> Model {
             // the bound is drawn anew before every iteration, as in the generator of the Go port
             while drawn < r.below(4) {
                 drawn += 1;
+                let targets: Vec<usize> = ((i + 1)..keys).filter(|&j| !is_set[j]).collect();
+                let reference = if o.references && !targets.is_empty() && r.chance(0.4) {
+                    let target = name(targets[r.below(targets.len())]);
+                    Some((target, r.chance(0.5)))
+                } else {
+                    None
+                };
                 let bind = Bind {
                     id: next_id("e"),
                     kind: BindKind::Element,
                     key: name(i),
                     tags: tags(r, 0.35),
-                    deps: deps(r, i),
-                    reference: None,
+                    deps: if reference.is_some() {
+                        Vec::new()
+                    } else {
+                        deps(r, i)
+                    },
+                    reference,
                 };
                 model.add(bind);
             }

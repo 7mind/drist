@@ -440,19 +440,42 @@ fn verify_budget() {
 /// is in any plan. Neither verification nor planning runs a constructor.
 #[test]
 fn verify_against_planning() {
+    compare_with_planning(
+        &GenOptions {
+            sets: true,
+            mutators: true,
+            max_keys: 7,
+            max_axes: 3,
+            references: false,
+        },
+        77,
+    );
+}
+
+/// The same with set elements that are references to other keys, weak and not, which the
+/// generator of the Go port does not draw.
+#[test]
+fn verify_against_planning_with_references() {
+    compare_with_planning(
+        &GenOptions {
+            sets: true,
+            mutators: true,
+            max_keys: 7,
+            max_axes: 3,
+            references: true,
+        },
+        78,
+    );
+}
+
+fn compare_with_planning(options: &GenOptions, seed: u64) {
     const MODELS: usize = 1500;
     const MAX_EXCLUSIONS: usize = 3;
-    let options = GenOptions {
-        sets: true,
-        mutators: true,
-        max_keys: 7,
-        max_axes: 3,
-    };
-    let mut r = Rng::new(77);
+    let mut r = Rng::new(seed);
     let injector = Injector::new();
     let (mut failing, mut with_exclusions, mut counterexamples, mut unused) = (0, 0, 0, 0);
     for i in 0..MODELS {
-        let model = models::generate(&mut r, &format!("m{i}"), &options);
+        let model = models::generate(&mut r, &format!("m{i}"), options);
         let built = models::build(&model);
         let roots = Roots::keys_of(built.keys(&model.roots));
         let mut verify = Verify::new();
