@@ -178,8 +178,7 @@ impl Provider {
         signature(&self.name, &self.params)
     }
 
-    /// Adds a dependency that is made first and not passed, unless the key is among the
-    /// parameters already.
+    /// Adds a dependency that is made first and not passed, unless it was added before.
     pub fn add_dependency(&mut self, key: DIKey) {
         add_dependency(&mut self.params, key);
     }

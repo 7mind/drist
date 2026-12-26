@@ -217,8 +217,9 @@ borrows the component of the key `T` for the call, or `Arc<T>`, which receives a
 keep. Nothing is taken by value: a component is shared by everything that depends on it, and a
 constructor that wants a copy takes `&T` and clones. A constructor returns the value, an `Arc` or a
 `Box` of it, a `Lifecycle` or an `AsyncLifecycle`, a `Result` of one of these, or a future of one
-of these. When `Arc<I>` implements a marked trait as well as `I`, a constructor of the trait object
-that returns `Arc<I>` is ambiguous; it returns `Arc<dyn Trait>`.
+of these. When `Arc<T>` implements a marked trait wherever `T` does (a forwarding implementation), a
+constructor of the trait object that returns an `Arc` is ambiguous and the compiler asks for a
+type: it returns the implementation by value, or `Shared(arc)` for an `Arc` that exists already.
 
 The key of a trait object, `make::<dyn Repository>()`, accepts any implementation of a trait that
 is marked with `#[drist::interface]`, and a constructor can then take `&dyn Repository`. The mark
@@ -459,6 +460,27 @@ still run one after another, never at the same time. Dropping the future of `pro
 `run_async` before it is ready releases what was acquired so far as dropping a locator does:
 synchronous releases run, asynchronous ones do not.
 
+The futures are `Send`, so they run wherever the application spawns them.
+[`examples/with_tokio.rs`](examples/with_tokio.rs) does all of the above on the multi-threaded
+runtime of tokio: a repository that is connected and closed asynchronously, four requests served
+from four spawned tasks through a subcontext, the synchronous assembly beside it, and a launch of
+two asynchronous roles. `cargo run --example with_tokio` prints:
+
+```text
+connected to db.internal/shop
+disconnected from db.internal/shop
+request 1 answered from postgres at db.internal/shop
+request 2 answered from postgres at db.internal/shop
+request 3 answered from postgres at db.internal/shop
+request 4 answered from postgres at db.internal/shop
+synchronously: memory
+connected to db.internal/shop
+migrated postgres at db.internal/shop to version 42
+api serves from postgres at db.internal/shop
+api stopped
+disconnected from db.internal/shop
+```
+
 ### Subcontexts
 
 A subcontext makes its component anew for every run, from a module of its own and from values the
@@ -497,7 +519,8 @@ impl Server {
 What the module of a subcontext does not bind comes from the application and is shared by all
 runs: `Orders` above is made once. The module is planned and verified together with the
 application, so a missing binding inside a subcontext is found before the first request. A run
-with asynchronous steps is done with `run_async`.
+with asynchronous steps, or with an asynchronous extracting function, is done with `run_async`;
+`Subcontext::is_async` tells whether a run needs it.
 
 ### Factories
 
@@ -908,6 +931,8 @@ into an incomplete report.
   repository, a resource, a service and two tasks with options of their own.
 - [`examples/readme_roles.rs`](examples/readme_roles.rs): the role application of the section
   "Roles".
+- [`examples/with_tokio.rs`](examples/with_tokio.rs): asynchronous construction, requests and
+  roles on the runtime of tokio.
 - [`examples/bench.rs`](examples/bench.rs): the measurements of the section "Performance".
 
 ```sh

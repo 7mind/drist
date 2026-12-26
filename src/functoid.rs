@@ -182,15 +182,24 @@ impl fmt::Display for ParamInfo {
 /// What makes two functoids the same computation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Identity {
-    /// No state: the type of the function. Every function and every closure has a type of its
-    /// own.
-    Stateless(TypeId),
-    /// A composition of parts without state: how they were composed, and their identities in
-    /// the order of the composition.
-    Composed(Composition, Vec<Identity>),
+    /// No state: the structure of the computation, written out flat. A function alone is one
+    /// part. A composition is a part that says how many parts were composed, followed by the
+    /// structures of those parts in the order of the composition: two computations have the
+    /// same structure exactly when these sequences are equal. The sequence is flat so that an
+    /// identity is compared, cloned and dropped without recursion, however deep the composition.
+    Stateless(Arc<[Part]>),
     /// State: the address of the allocation that holds it, which nothing else has while the
     /// functoid lives.
     Instance(usize),
+}
+
+/// One element of the structure of a computation without state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Part {
+    /// A function: its type. Every function and every closure has a type of its own.
+    Function(TypeId),
+    /// A composition of the given number of parts, whose structures follow.
+    Composed(Composition, usize),
 }
 
 /// How a functoid was composed from others.
@@ -209,7 +218,7 @@ pub(crate) enum Composition {
 
 impl Identity {
     pub(crate) fn of_type<F: 'static>() -> Identity {
-        Identity::Stateless(TypeId::of::<F>())
+        Identity::Stateless(Arc::from([Part::Function(TypeId::of::<F>())]))
     }
 
     pub(crate) fn of_allocation<T: ?Sized>(allocation: &Arc<T>) -> Identity {
@@ -232,14 +241,14 @@ impl Identity {
         parts: Vec<Identity>,
         allocation: &Arc<T>,
     ) -> Identity {
-        if parts
-            .iter()
-            .any(|part| matches!(part, Identity::Instance(_)))
-        {
-            Identity::of_allocation(allocation)
-        } else {
-            Identity::Composed(composition, parts)
+        let mut structure = vec![Part::Composed(composition, parts.len())];
+        for part in &parts {
+            match part {
+                Identity::Stateless(inner) => structure.extend_from_slice(inner),
+                Identity::Instance(_) => return Identity::of_allocation(allocation),
+            }
         }
+        Identity::Stateless(structure.into())
     }
 }
 
@@ -569,10 +578,12 @@ pub(crate) fn annotate_type(
     }
 }
 
-/// Adds a dependency that is made first and not passed, unless the key is among the parameters
-/// already.
+/// Adds a dependency that is made first and not passed, unless it was added before. The
+/// parameters that the function takes are not looked at: the key of one can still change, by an
+/// annotation or because it is the component that a modification modifies.
 pub(crate) fn add_dependency(params: &mut Vec<ParamInfo>, key: DIKey) {
-    if !params.iter().any(|param| param.key == key) {
+    let added = |param: &ParamInfo| param.access == Access::OrderOnly && param.key == key;
+    if !params.iter().any(added) {
         params.push(ParamInfo {
             key,
             access: Access::OrderOnly,

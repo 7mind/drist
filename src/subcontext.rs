@@ -166,6 +166,11 @@ impl SubcontextCore {
         };
         match produced {
             Ok(MadeErased { value, release }) => {
+                // The locator of the run owns what was extracted, like a component: it releases
+                // it first and then lets go of it, before the components it was made from.
+                child
+                    .inner()
+                    .held(self.def.result.clone(), Arc::clone(&value));
                 if let Some(release) = release {
                     child.inner().acquired(self.def.result.clone(), release);
                 }
@@ -377,11 +382,13 @@ impl<T: ?Sized + Send + Sync + 'static> Run<'_, T> {
             .into());
         }
         let (component, child) = finish(core.produce(self.locals))?;
-        let result = function(&**unerase::<T>(&component));
-        // what the run produced is let go of after its release, like a component
-        let closed = child.close();
+        // The locator of the run holds the component too and is what lets go of it. This handle
+        // is declared after the locator, so it goes first on every path, a panic included.
+        let shared = Arc::clone(unerase::<T>(&component));
         drop(component);
-        closed?;
+        let result = function(&shared);
+        drop(shared);
+        child.close()?;
         Ok(result)
     }
 
@@ -393,11 +400,11 @@ impl<T: ?Sized + Send + Sync + 'static> Run<'_, T> {
         function: impl FnOnce(Arc<T>) -> Fut,
     ) -> Result<Fut::Output, Error> {
         let (component, child) = self.subcontext.core.produce(self.locals).await?;
+        // the locator of the run holds the component too and is what lets go of it
         let shared = Arc::clone(unerase::<T>(&component));
-        let outcome = caught(async { function(shared).await }).await;
-        // what the run produced is let go of after its release, like a component
-        let released = child.inner().close_async().await;
         drop(component);
+        let outcome = caught(async { function(shared).await }).await;
+        let released = child.inner().close_async().await;
         match outcome {
             Ok(result) => {
                 closed(released)?;

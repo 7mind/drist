@@ -66,7 +66,7 @@ pub use axis::{Activation, Axis, AxisInfo, Choice, ChoiceParseError, IntoChoices
 pub use binding::{Binding, BindingKind, Origin};
 pub use component::{
     Acquired, AsyncLifecycle, BoxError, Component, Interface, IntoShared, Lifecycle, Outcome,
-    ReleaseFn, ReleaseResult,
+    ReleaseFn, ReleaseResult, Shared,
 };
 pub use dsl::{
     Bound, IntoBindings, Make, MakeSubcontext, Many, Modification, Modify, make, make_subcontext,

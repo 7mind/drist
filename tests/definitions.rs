@@ -359,8 +359,17 @@ fn a_dependency_that_is_declared_again_is_one_dependency() {
         .iter()
         .find(|b| b.key() == &DIKey::of::<Service>())
         .expect("the binding of Service");
+    // what the constructor takes, then each added dependency once: the repository, which the
+    // constructor takes as well, and the configuration
     let accesses: Vec<Access> = service.params().iter().map(|p| p.access()).collect();
-    assert_eq!(accesses, [Access::Shared, Access::OrderOnly]);
+    assert_eq!(
+        accesses,
+        [Access::Shared, Access::OrderOnly, Access::OrderOnly]
+    );
+    assert_eq!(
+        service.dependencies(),
+        [DIKey::of::<dyn Repository>(), DIKey::of::<Config>()]
+    );
     let described = drist::Injector::new()
         .run(&module, (), |service: &Service| {
             service.repository.describe()
@@ -372,7 +381,49 @@ fn a_dependency_that_is_declared_again_is_one_dependency() {
     for _ in 0..REPEATED {
         functoid = functoid.add_dependency::<Config>();
     }
-    assert_eq!(functoid.params().len(), 1);
+    assert_eq!(functoid.params().len(), 2);
+    assert_eq!(functoid.dependencies(), [DIKey::of::<Config>()]);
+}
+
+#[test]
+fn a_dependency_added_to_a_named_modification_is_kept_beside_the_component_it_modifies() {
+    // the function takes the component under the name of the binding; the added dependency is
+    // the unnamed component of the same type, which nothing binds
+    let module = module![
+        make::<u8>().named("x").from_value(1u8),
+        modify::<u8>()
+            .named("x")
+            .by(|value: &u8| *value + 1)
+            .add_dependency::<u8>(),
+    ];
+    let planned = drist::Injector::new().plan(&module, (), drist::Roots::named::<u8>("x"));
+    let Err(drist::Error::Planning(error)) = planned else {
+        panic!("the dependency on the unnamed u8 was lost");
+    };
+    assert_eq!(error.issues.len(), 1);
+    assert_eq!(error.issues[0].key, DIKey::of::<u8>());
+}
+
+/// Deeper than a comparison, a copy or a destruction of an identity could recurse.
+const DEEP: usize = 5_000;
+
+#[test]
+fn a_deep_composition_is_copied_and_compared_without_exhausting_the_stack() {
+    let deep = || {
+        let mut functoid = Functoid::of(|| 1u32);
+        for _ in 0..DEEP {
+            functoid = functoid.map(std::convert::identity::<u32>);
+        }
+        functoid
+    };
+    let (first, second) = (deep(), deep());
+    let copy = first.clone();
+    // the same composition of the same functions is one definition
+    let module = module![make::<u32>().from(first), make::<u32>().from(second)];
+    assert_eq!(module.bindings().len(), 1);
+    // The chain of closures itself is destroyed link by link, which is not what is tested:
+    // it is left alone.
+    std::mem::forget((copy, module));
 }
 
 #[test]

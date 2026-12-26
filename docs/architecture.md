@@ -208,8 +208,9 @@ implemented for functions and closures of up to 16 parameters, each of which imp
 What a constructor returns becomes the component through `Outcome<K, M>`, chosen by the
 compiler when the definition is built: `K`, `Arc<K>`, `Box<K>`, an implementation of a marked
 trait, `Lifecycle`, `AsyncLifecycle`, `Result` of these, or a future of these. Each form says
-whether it must be awaited. When `Arc<I>` implements the marked trait as well as `I`, a
-returned `Arc<I>` fits two forms and the compiler asks for a type: `Arc<dyn Trait>` settles it.
+whether it must be awaited. When `Arc<T>` implements the marked trait wherever `T` does, a
+returned `Arc` fits two forms and the compiler asks for a type: the constructor returns the
+implementation by value, or a `Shared`, which fits one form only.
 
 The combinators are `map`, `map2`, `zip`, `add_dependency` (and its named and key forms),
 `annotate_arg` and `annotate_type`. A position or a type that the functoid does not have is a
