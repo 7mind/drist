@@ -210,3 +210,84 @@ fn a_worker_whose_panic_carries_a_value_that_panics_when_dropped_has_finished() 
         "{outcome:?}"
     );
 }
+
+/// A waker that asks the worker whether it has finished when it is dropped.
+struct AsksWhenDropped(Fiber);
+
+impl std::task::Wake for AsksWhenDropped {
+    fn wake(self: Arc<Self>) {}
+}
+
+impl Drop for AsksWhenDropped {
+    fn drop(&mut self) {
+        let _ = self.0.is_done();
+    }
+}
+
+#[test]
+fn dropping_a_wait_whose_waker_asks_the_worker_does_not_block() {
+    let (done, finished) = mpsc::channel();
+    std::thread::spawn(move || {
+        let fiber = fork(|stop: StopToken| stop.wait())
+            .expect("a thread")
+            .into_value();
+        let mut wait = Box::pin(fiber.finished());
+        let waker = std::task::Waker::from(Arc::new(AsksWhenDropped(fiber.clone())));
+        let mut context = std::task::Context::from_waker(&waker);
+        assert!(wait.as_mut().poll(&mut context).is_pending());
+        drop(waker);
+        drop(wait);
+        fiber.cancel();
+        done.send(fiber.wait().is_ok()).expect("the test waits");
+    });
+    assert_eq!(
+        finished.recv_timeout(std::time::Duration::from_secs(10)),
+        Ok(true)
+    );
+}
+
+struct Panics;
+
+impl std::task::Wake for Panics {
+    fn wake(self: Arc<Self>) {
+        panic!("woken");
+    }
+}
+
+struct Notifies(mpsc::Sender<()>);
+
+impl std::task::Wake for Notifies {
+    fn wake(self: Arc<Self>) {
+        let _ = self.0.send(());
+    }
+}
+
+#[test]
+fn a_waker_that_panics_does_not_keep_another_wait_from_being_woken() {
+    let fiber = fork(|stop: StopToken| stop.wait())
+        .expect("a thread")
+        .into_value();
+    let (woken, was_woken) = mpsc::channel();
+    let mut first = Box::pin(fiber.finished());
+    let mut second = Box::pin(fiber.finished());
+    let panics = std::task::Waker::from(Arc::new(Panics));
+    let notifies = std::task::Waker::from(Arc::new(Notifies(woken)));
+    assert!(
+        first
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(&panics))
+            .is_pending()
+    );
+    assert!(
+        second
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(&notifies))
+            .is_pending()
+    );
+    fiber.cancel();
+    assert!(fiber.wait().is_ok());
+    assert_eq!(
+        was_woken.recv_timeout(std::time::Duration::from_secs(10)),
+        Ok(())
+    );
+}
