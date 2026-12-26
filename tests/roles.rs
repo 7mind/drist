@@ -947,6 +947,100 @@ fn a_component_ends_the_application_through_the_shutdown_initiator() {
     assert!(matches!(outcome.failure(), LaunchFailure::Shutdown { cause } if is_boom(cause)));
 }
 
+/// A cause of failure whose destructor initiates the shutdown again, and reports that it began
+/// and that it ended.
+#[derive(Debug)]
+struct Reentrant {
+    shutdown: ShutdownInitiator,
+    began: mpsc::Sender<()>,
+    ended: mpsc::Sender<()>,
+}
+
+impl std::fmt::Display for Reentrant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a worker failed")
+    }
+}
+
+impl std::error::Error for Reentrant {}
+
+impl Drop for Reentrant {
+    fn drop(&mut self) {
+        let _ = self.began.send(());
+        self.shutdown.initiate();
+        let _ = self.ended.send(());
+    }
+}
+
+#[test]
+fn concurrent_calls_of_fail_count_once_and_drop_the_other_cause_outside_the_lock() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const LAUNCHES: usize = 2000;
+    // two threads call fail at once in every launch; each cause is dropped once, the one that
+    // did not count at the call, the other with the error of the launch
+    const DROPS_PER_LAUNCH: usize = 2;
+    const CALLERS: usize = 2;
+    let deadline = std::time::Duration::from_secs(10);
+    type Call = (ShutdownInitiator, Reentrant, Arc<AtomicUsize>);
+    let race = |(shutdown, cause, gate): Call| {
+        gate.fetch_add(1, Ordering::SeqCst);
+        while gate.load(Ordering::SeqCst) < CALLERS {
+            std::hint::spin_loop();
+        }
+        shutdown.fail(cause);
+    };
+    let (began, entered) = mpsc::channel();
+    let (ended, left) = mpsc::channel();
+    let (calls, other_calls) = mpsc::channel::<Call>();
+    std::thread::spawn(move || {
+        for call in other_calls {
+            race(call);
+        }
+    });
+    let (outcomes, results) = mpsc::channel();
+    std::thread::spawn(move || {
+        let app = App::new(
+            "test",
+            module![make_task::<TestTask>(descriptor("t")).from(
+                move |shutdown: &ShutdownInitiator| {
+                    let gate = Arc::new(AtomicUsize::new(0));
+                    let call = || {
+                        let cause = Reentrant {
+                            shutdown: shutdown.clone(),
+                            began: began.clone(),
+                            ended: ended.clone(),
+                        };
+                        (shutdown.clone(), cause, Arc::clone(&gate))
+                    };
+                    calls.send(call()).expect("the other caller waits");
+                    race(call());
+                    TestTask::new(&Journal::new(), "t")
+                }
+            )],
+        );
+        for _ in 0..LAUNCHES {
+            let counted = matches!(
+                run(&app, &[":t"]).failures(),
+                [LaunchFailure::Shutdown { cause }] if cause.downcast_ref::<Reentrant>().is_some()
+            );
+            outcomes.send(counted).expect("the test waits");
+        }
+    });
+    for launch in 0..LAUNCHES {
+        for drop in 0..DROPS_PER_LAUNCH {
+            entered
+                .recv_timeout(deadline)
+                .unwrap_or_else(|_| panic!("launch {launch}: cause {drop} was never dropped"));
+            assert_eq!(
+                left.recv_timeout(deadline),
+                Ok(()),
+                "launch {launch}: the destructor of cause {drop} blocked in initiate"
+            );
+        }
+        assert_eq!(results.recv_timeout(deadline), Ok(true), "launch {launch}");
+    }
+}
+
 #[test]
 fn the_cause_given_to_fail_comes_last_whenever_it_was_given() {
     // a task that calls fail and then fails
