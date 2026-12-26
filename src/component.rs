@@ -537,7 +537,22 @@ pub trait Component: Sized + Send + Sync + 'static {
 }
 
 /// The type of a key that is not `Sized`, for places that need a `Sized` marker.
-pub(crate) struct KeyMarker<K: ?Sized>(PhantomData<fn() -> PhantomData<K>>);
+///
+/// What it couples with the type is data without that type, which assumes the exact type: a
+/// definition of `fn(&())` is not one of `fn(&'static ())`. So the marker is invariant in `K`,
+/// and the compiler refuses to take the one for the other:
+///
+/// ```compile_fail
+/// let general: drist::Make<fn(&'static ())> = drist::make::<fn(&())>();
+/// ```
+///
+/// while the same definition under its own type is accepted:
+///
+/// ```
+/// let general: drist::Make<fn(&())> = drist::make::<fn(&())>();
+/// # let _ = general;
+/// ```
+pub(crate) struct KeyMarker<K: ?Sized>(PhantomData<fn(*const K) -> *const K>);
 
 impl<K: ?Sized> KeyMarker<K> {
     pub(crate) fn new() -> KeyMarker<K> {
