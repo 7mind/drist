@@ -1004,18 +1004,23 @@ impl<T: ?Sized + Send + Sync + 'static> MakeSubcontext<T> {
 
     /// Declares that the caller of every run supplies the component of the unnamed key of `L`.
     /// Planning and verification know it as available inside the subcontext; it is never looked
-    /// for outside.
-    pub fn local<L: ?Sized + Send + Sync + 'static>(mut self) -> MakeSubcontext<T> {
-        self.def.locals.push(DIKey::of::<L>());
-        self
+    /// for outside. Declaring a key again changes nothing.
+    pub fn local<L: ?Sized + Send + Sync + 'static>(self) -> MakeSubcontext<T> {
+        self.local_key(DIKey::of::<L>())
     }
 
     /// Declares a named local dependency; see [`MakeSubcontext::local`].
     pub fn local_named<L: ?Sized + Send + Sync + 'static>(
-        mut self,
+        self,
         name: impl Into<Arc<str>>,
     ) -> MakeSubcontext<T> {
-        self.def.locals.push(DIKey::named::<L>(name));
+        self.local_key(DIKey::named::<L>(name))
+    }
+
+    fn local_key(mut self, key: DIKey) -> MakeSubcontext<T> {
+        if !self.def.locals.contains(&key) {
+            self.def.locals.push(key);
+        }
         self
     }
 

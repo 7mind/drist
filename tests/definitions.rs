@@ -667,6 +667,40 @@ fn a_subcontext_carries_its_module_and_its_local_dependencies() {
 }
 
 #[test]
+fn a_local_dependency_declared_twice_is_declared_once() {
+    let twice = || {
+        make_subcontext::<Service>(module![])
+            .local::<Config>()
+            .local::<Config>()
+            .local_named::<String>("user")
+            .local_named::<String>("user")
+    };
+    let module = module![twice()];
+    let (_, locals) = only(&module)
+        .subcontext()
+        .expect("the binding of a subcontext");
+    assert_eq!(
+        locals,
+        [DIKey::of::<Config>(), DIKey::named::<String>("user")]
+    );
+    let once = module![
+        make_subcontext::<Service>(module![])
+            .local::<Config>()
+            .local_named::<String>("user")
+    ];
+    assert_eq!(module![&module, &once].bindings().len(), 1);
+    assert_eq!(module![&once, &module].bindings().len(), 1);
+    // the same number of declarations, but other keys
+    let other = module![
+        make_subcontext::<Service>(module![])
+            .local::<Config>()
+            .local::<Postgres>()
+    ];
+    assert_eq!(module![&module, &other].bindings().len(), 2);
+    assert_eq!(module![&other, &module].bindings().len(), 2);
+}
+
+#[test]
 fn the_axes_of_a_module_are_those_of_its_tags_in_order() {
     let module = module![
         make::<Service>().tagged(Mode::Test).from(Service::new),
