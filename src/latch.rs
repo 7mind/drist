@@ -47,12 +47,13 @@ impl Latch {
                 std::mem::take(&mut state.followers),
             )
         };
+        // wakers last: one that panics leaves the threads and the followers woken
         self.changed.notify_all();
-        for (_, waker) in wakers {
-            waker.wake();
-        }
         for follower in followers.iter().filter_map(Weak::upgrade) {
             follower.set();
+        }
+        for (_, waker) in wakers {
+            waker.wake();
         }
         true
     }
@@ -106,31 +107,46 @@ impl Latch {
 
     /// Polls for the flag on behalf of the waiter `id`, registering its waker if the flag is not
     /// set yet.
+    ///
+    /// Cloning and dropping a waker run code of the executor, which may come back to this
+    /// latch, so neither happens while the lock is held.
     fn poll_set(&self, id: &mut Option<u64>, waker: &Waker) -> Poll<()> {
+        let waker = waker.clone();
         let mut state = self.lock();
         if state.set {
+            drop(state);
             return Poll::Ready(());
         }
-        match *id {
-            Some(id) => {
-                if let Some(entry) = state.wakers.iter_mut().find(|(i, _)| *i == id) {
-                    entry.1.clone_from(waker);
-                } else {
-                    state.wakers.push((id, waker.clone()));
+        let replaced = match *id {
+            Some(id) => match state.wakers.iter_mut().find(|(i, _)| *i == id) {
+                Some(entry) => Some(std::mem::replace(&mut entry.1, waker)),
+                None => {
+                    state.wakers.push((id, waker));
+                    None
                 }
-            }
+            },
             None => {
                 let new = state.next_waiter;
                 state.next_waiter += 1;
-                state.wakers.push((new, waker.clone()));
+                state.wakers.push((new, waker));
                 *id = Some(new);
+                None
             }
-        }
+        };
+        drop(state);
+        drop(replaced);
         Poll::Pending
     }
 
     fn forget(&self, id: u64) {
-        self.lock().wakers.retain(|(i, _)| *i != id);
+        let mut state = self.lock();
+        let forgotten = state
+            .wakers
+            .iter()
+            .position(|(i, _)| *i == id)
+            .map(|at| state.wakers.swap_remove(at));
+        drop(state);
+        drop(forgotten);
     }
 }
 

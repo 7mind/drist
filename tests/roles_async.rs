@@ -584,3 +584,83 @@ fn dropping_the_future_of_a_launch_stops_the_services_that_all_roles_started() {
         assert_eq!(j.list(), want, "{stage}");
     }
 }
+/// A waker that requests the interrupt when it is dropped.
+struct RequestsWhenDropped(Interrupt);
+
+impl std::task::Wake for RequestsWhenDropped {
+    fn wake(self: std::sync::Arc<Self>) {
+        self.0.request();
+    }
+}
+
+impl Drop for RequestsWhenDropped {
+    fn drop(&mut self) {
+        self.0.request();
+    }
+}
+
+#[test]
+fn a_waker_that_requests_the_interrupt_when_dropped_does_not_block_it() {
+    // the waker is dropped when the future forgets it, and when another waker replaces it
+    for replaced in [false, true] {
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            let interrupt = Interrupt::new();
+            let mut future = Box::pin(interrupt.requested());
+            let waker = Waker::from(std::sync::Arc::new(RequestsWhenDropped(interrupt.clone())));
+            assert!(
+                future
+                    .as_mut()
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_pending()
+            );
+            drop(waker);
+            if replaced {
+                let _ = future
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()));
+            }
+            drop(future);
+            done.send(interrupt.is_requested()).expect("the test waits");
+        });
+        assert_eq!(
+            finished.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(true),
+            "replaced: {replaced}"
+        );
+    }
+}
+
+struct PanickingWaker;
+
+impl std::task::Wake for PanickingWaker {
+    fn wake(self: std::sync::Arc<Self>) {
+        panic!("woken to death");
+    }
+}
+
+#[test]
+fn a_waker_that_panics_does_not_keep_the_interrupt_from_the_launch() {
+    let interrupt = Interrupt::new();
+    let app = App::new("test", module![service_role(&Journal::new(), "s", &[])]);
+    let launch = app.run_async(
+        &[":s"],
+        drist::roles::RunOptions::new()
+            .interrupt(interrupt.clone())
+            .output(std::io::sink())
+            .log(std::io::sink()),
+    );
+    let mut launch = pin!(launch);
+    let mut other = Box::pin(interrupt.requested());
+    let mut idle = Context::from_waker(Waker::noop());
+    assert!(launch.as_mut().poll(&mut idle).is_pending());
+    let panicking = Waker::from(std::sync::Arc::new(PanickingWaker));
+    assert!(
+        other
+            .as_mut()
+            .poll(&mut Context::from_waker(&panicking))
+            .is_pending()
+    );
+    assert!(std::panic::catch_unwind(|| interrupt.request()).is_err());
+    assert!(launch.as_mut().poll(&mut idle).is_ready());
+}
