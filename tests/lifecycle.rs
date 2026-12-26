@@ -49,6 +49,41 @@ fn map_keeps_the_release_and_runs_it_when_the_function_panics() {
 }
 
 #[test]
+fn a_mapping_that_panics_over_a_release_that_panics_lets_the_first_panic_continue() {
+    let panicked = catch_unwind(|| {
+        Lifecycle::new(1u8, || -> () { panic!("release") }).map(|_| -> u8 { panic!("mapping") })
+    });
+    let Err(payload) = panicked else {
+        panic!("the mapping panicked")
+    };
+    assert_eq!(payload.downcast_ref::<&str>(), Some(&"mapping"));
+}
+
+struct Unconvertible;
+struct Converted;
+
+impl From<Unconvertible> for Arc<Converted> {
+    fn from(_: Unconvertible) -> Arc<Converted> {
+        panic!("conversion")
+    }
+}
+
+#[test]
+fn a_conversion_that_panics_after_a_resource_was_acquired_releases_it() {
+    let journal = Journal::new();
+    let written = journal.clone();
+    let app = module![make::<Converted>().from(move || {
+        let written = written.clone();
+        Lifecycle::new(Unconvertible, move || written.write("released"))
+    })];
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        Injector::new().run(&app, (), |_: &Converted| ())
+    }));
+    assert!(outcome.is_err());
+    assert_eq!(journal.take(), ["released"]);
+}
+
+#[test]
 fn a_composed_constructor_releases_its_first_part_when_its_second_fails() {
     let journal = Journal::new();
     let first = {
@@ -160,5 +195,36 @@ fn a_definition_that_one_of_several_subcontexts_selects_is_not_unused() {
         Roots::named::<Subcontext<String>>("everywhere").and_named::<Subcontext<String>>("narrow");
     let report = Injector::new().verify_with(&app, roots, &Verify::new());
     assert!(report.failures.is_empty(), "{report}");
+    assert_eq!(unused(&report), 0, "{report}");
+}
+
+#[test]
+fn a_definition_that_a_failure_names_in_one_subcontext_is_not_unused_in_another() {
+    // the shared definition conflicts with another one in the first subcontext, and the second
+    // subcontext selects it only where the other choice does not replace it
+    let shared = module![make::<String>().from(|| "shared".to_string())];
+    let app = module![
+        make_subcontext::<String>(module![
+            &shared,
+            make::<String>().from(|| "other".to_string())
+        ])
+        .named("conflict"),
+        make_subcontext::<String>(module![
+            &shared,
+            make::<String>()
+                .tagged(Mode::Live)
+                .from(|| "live".to_string())
+        ])
+        .named("narrow")
+        .tagged(Mode::Live),
+    ];
+    let roots =
+        Roots::named::<Subcontext<String>>("conflict").and_named::<Subcontext<String>>("narrow");
+    let report = Injector::new().verify_with(
+        &app,
+        roots,
+        &Verify::new().provided_named::<Subcontext<String>>("narrow"),
+    );
+    assert_eq!(report.failures.len(), 1, "{report}");
     assert_eq!(unused(&report), 0, "{report}");
 }
