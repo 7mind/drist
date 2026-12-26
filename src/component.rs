@@ -108,10 +108,11 @@ use markers::*;
 /// a `K`, an `Arc<K>`, a `Box<K>`, or an implementation of the trait `K` that is marked with
 /// [`#[drist::interface]`](macro@crate::interface), also inside an `Arc` or a `Box`.
 ///
-/// When `Arc<I>` implements the trait as well as `I`, as a forwarding implementation does, an
-/// `Arc<I>` is both an implementation and an implementation inside an `Arc`: a constructor that
-/// returns it is ambiguous, and the compiler asks for a type. Returning `Arc<dyn Trait>`
-/// settles it.
+/// When `Arc<T>` implements the trait wherever `T` does, as a forwarding implementation makes
+/// it, an `Arc` is an implementation itself and at the same time a shared implementation: a
+/// constructor that returns one, be it `Arc<I>` or `Arc<dyn Trait>`, is ambiguous, and the
+/// compiler asks for a type. A constructor that returns the implementation by value is not
+/// affected. For an `Arc` that exists already, [`Shared`] says how it is meant.
 ///
 /// It is implemented by the library; the parameter `M` only tells the implementations apart. It
 /// is not meant to be implemented by hand: an implementation must return the value as the
@@ -124,6 +125,40 @@ pub trait IntoShared<K: ?Sized, M>: Sized {
     /// The component.
     #[doc(hidden)]
     fn into_shared(self) -> Arc<K>;
+}
+
+/// A component that is shared already, as the type of its key and nothing else.
+///
+/// It is for the one case in which the compiler cannot tell how an `Arc` is meant: the key is
+/// a trait object, and `Arc<T>` implements the trait wherever `T` does. An `Arc` is then an
+/// implementation of the trait itself, to be shared once more, and at the same time the shared
+/// implementation ([`IntoShared`]). `Shared` is only the second:
+///
+/// ```
+/// use std::sync::Arc;
+/// use drist::{make, module, Shared};
+///
+/// #[drist::interface]
+/// trait Service: Send + Sync {}
+/// impl<T: Service + ?Sized> Service for Arc<T> {}     // the forwarding implementation
+///
+/// struct Real;
+/// impl Service for Real {}
+///
+/// let existing: Arc<dyn Service> = Arc::new(Real);
+/// let definitions = module![
+///     make::<dyn Service>().from_value(Shared(existing)),
+///     make::<dyn Service>().named("made").from(|| Real),                 // by value: not affected
+///     make::<dyn Service>().named("shared").from(|| Shared::<dyn Service>(Arc::new(Real))),
+/// ];
+/// # assert!(definitions.validate().is_ok());
+/// ```
+pub struct Shared<K: ?Sized>(pub Arc<K>);
+
+impl<K: ?Sized> From<Shared<K>> for Arc<K> {
+    fn from(shared: Shared<K>) -> Arc<K> {
+        shared.0
+    }
 }
 
 impl<K: ?Sized, R: Into<Arc<K>>> IntoShared<K, Direct> for R {
@@ -263,8 +298,10 @@ impl<T> Drop for Lifecycle<T> {
         if let Some(release) = self.release.take() {
             // The value never became a component, so nothing will ask for this release again.
             // What it returns has nowhere to go, and a panic of it must not meet another.
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(release)) {
-                dispose(payload);
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(release)) {
+                // an error of the release is a value of the application too
+                Ok(returned) => dispose(returned),
+                Err(payload) => dispose(payload),
             }
         }
     }
@@ -338,8 +375,9 @@ pub enum Settled<K: ?Sized> {
 /// | `Result<X, E>` | the value; an error fails provisioning |
 /// | a future of any of these | the value, awaited; the binding is asynchronous |
 ///
-/// A constructor of the trait object `K` that returns `Arc<I>`, where `Arc<I>` implements the
-/// trait as well as `I`, is ambiguous ([`IntoShared`]); it returns `Arc<K>` instead.
+/// A constructor of the trait object `K` that returns an `Arc`, where `Arc<T>` implements the
+/// trait wherever `T` does, is ambiguous ([`IntoShared`]); it returns the implementation by
+/// value, or a [`Shared`].
 ///
 /// It is implemented by the library; the parameter `M` only tells the implementations apart. It
 /// is not meant to be implemented by hand: the library relies on `ASYNC` being true exactly when

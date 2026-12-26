@@ -19,6 +19,8 @@ enum Undo {
     Made(DIKey),
     /// A constructor of a key acquired something: the release runs.
     Acquired(DIKey, Release),
+    /// A value that no key of the locator gives, kept until here: the locator lets go of it.
+    Held(DIKey, Erased),
 }
 
 pub(crate) struct LocatorInner {
@@ -84,6 +86,17 @@ impl LocatorInner {
             .push(Undo::Acquired(key, release));
     }
 
+    /// Keeps a value that is made from the components of the locator and that no key of the
+    /// locator gives: what a run of a subcontext extracted. It is let go of when the locator is
+    /// closed, after what is recorded later and before what was recorded earlier; a destructor
+    /// that panics is reported for `key`.
+    pub fn held(&self, key: DIKey, value: Erased) {
+        self.undo
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Undo::Held(key, value));
+    }
+
     /// Makes the component of a key available. `mark` is what [`LocatorInner::mark`] returned
     /// before the step ran.
     pub fn made(&self, key: DIKey, component: Erased, mark: usize) {
@@ -102,7 +115,7 @@ impl LocatorInner {
         undo.iter()
             .filter_map(|entry| match entry {
                 Undo::Made(key) => Some(key.clone()),
-                Undo::Acquired(..) => None,
+                Undo::Acquired(..) | Undo::Held(..) => None,
             })
             .collect()
     }
@@ -136,10 +149,7 @@ impl LocatorInner {
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(key);
-        guarded(move || {
-            drop(component);
-            Ok(())
-        })
+        let_go_of(component)
     }
 
     /// What was preset and what a failed step left behind goes last. A destructor that panics
@@ -152,11 +162,7 @@ impl LocatorInner {
                 .unwrap_or_else(PoisonError::into_inner),
         );
         for (key, component) in rest {
-            let outcome = guarded(move || {
-                drop(component);
-                Ok(())
-            });
-            if let Err(cause) = outcome {
+            if let Err(cause) = let_go_of(component) {
                 errors.push(ReleaseError {
                     key,
                     failure: ReleaseFailure::Failed(cause),
@@ -173,6 +179,10 @@ impl LocatorInner {
             let (key, outcome) = match entry {
                 Undo::Made(key) => {
                     let outcome = self.let_go(&key);
+                    (key, outcome.map_err(ReleaseFailure::Failed))
+                }
+                Undo::Held(key, value) => {
+                    let outcome = let_go_of(value);
                     (key, outcome.map_err(ReleaseFailure::Failed))
                 }
                 Undo::Acquired(key, Release::Sync(release)) => {
@@ -204,6 +214,10 @@ impl LocatorInner {
                     let outcome = self.let_go(&key);
                     (key, outcome)
                 }
+                Undo::Held(key, value) => {
+                    let outcome = let_go_of(value);
+                    (key, outcome)
+                }
                 Undo::Acquired(key, Release::Sync(release)) => (key, guarded(release)),
                 Undo::Acquired(key, Release::Async(release)) => {
                     let outcome = match guarded_value(release) {
@@ -223,6 +237,15 @@ impl LocatorInner {
         self.let_go_of_the_rest(&mut errors);
         errors
     }
+}
+
+/// Drops the locator's handle to a value. A destructor that runs because the handle was the last
+/// one and panics is a release that failed.
+fn let_go_of<T>(value: T) -> Result<(), BoxError> {
+    guarded(move || {
+        drop(value);
+        Ok(())
+    })
 }
 
 /// Runs a release so that its panic is its failure: the releases after it still run.

@@ -228,3 +228,36 @@ fn a_definition_that_a_failure_names_in_one_subcontext_is_not_unused_in_another(
     assert_eq!(report.failures.len(), 1, "{report}");
     assert_eq!(unused(&report), 0, "{report}");
 }
+
+/// An error whose destructor panics.
+#[derive(Debug)]
+struct ExplosiveError;
+
+impl std::fmt::Display for ExplosiveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("an error whose destructor panics")
+    }
+}
+
+impl std::error::Error for ExplosiveError {}
+
+impl Drop for ExplosiveError {
+    fn drop(&mut self) {
+        panic!("the destructor of an error panics");
+    }
+}
+
+#[test]
+fn a_dropped_lifecycle_whose_release_returns_an_error_that_panics_when_dropped_lets_the_panic_continue()
+ {
+    // the lifecycle is dropped by a panic that is under way: a second panic would abort
+    let outcome = catch_unwind(|| {
+        let _owned = Lifecycle::new(1u8, || Err::<(), ExplosiveError>(ExplosiveError));
+        panic!("the constructor panics");
+    });
+    let payload = outcome.expect_err("the panic of the constructor continues");
+    assert_eq!(
+        payload.downcast_ref::<&str>(),
+        Some(&"the constructor panics")
+    );
+}
