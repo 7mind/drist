@@ -894,7 +894,7 @@ The ports differ most in what they can check before the program runs. From their
 | Upstream tests | the cases of upstream `AxisTest`, `PlanVerifierTest` and `CliParserTest`, transcribed in `src/solver/tests` and `src/cli/tests.rs` |
 | Verification | compared with planning under every complete activation: 40,000 random problems in the solver, and 4,500 random modules through the injector, on every run |
 | Releases | a failure injected at every constructor call, as an error and as a panic: 1,576 plans of random modules with `produce` and again with `produce_async`, and 4,312 plans of the corpus modules with `produce` |
-| Gore's tests | `tests/gore_*.rs`: 92 tests ported from Gore, among them its transcription of upstream `SubcontextTest` |
+| Gore's tests | `tests/gore_*.rs`: the tests of Gore's core, ported, among them its transcription of upstream `SubcontextTest` |
 | Command-line parser | 34,425 recorded answers of the Scala parser, and the help it renders for six schemas, byte for byte |
 | Role launcher | tests of the synchronous and the asynchronous launch and of the wiring check, and Gore's role examples; two tests run the example `roles_shop` as a process (an HTTP request, and the exit status after a refused launch); not a transcription of upstream `RoleAppTest` |
 | This README | every Rust block is an excerpt of a compiled and executed example, and every quoted output is compared with what the example prints |
