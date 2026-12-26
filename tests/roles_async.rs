@@ -716,3 +716,147 @@ fn a_future_of_a_role_that_panics_when_dropped_is_the_failure_of_the_role() {
         }
     }
 }
+
+/// A component that can be declared as a task or a service, synchronous or asynchronous.
+struct Versatile {
+    id: &'static str,
+    journal: Journal,
+}
+
+impl Versatile {
+    fn made(j: &Journal, id: &'static str) -> Versatile {
+        j.add(format!("made {id}"));
+        Versatile {
+            id,
+            journal: j.clone(),
+        }
+    }
+}
+
+impl drist::roles::Task for Versatile {
+    fn run(&self, _: &EntrypointArgs) -> Result<(), BoxError> {
+        self.journal.add(format!("task {}", self.id));
+        Ok(())
+    }
+}
+
+impl AsyncTask for Versatile {
+    async fn run(&self, _: &EntrypointArgs) -> Result<(), BoxError> {
+        self.journal.add(format!("async task {}", self.id));
+        Ok(())
+    }
+}
+
+impl drist::roles::Service for Versatile {
+    fn start(&self, _: &EntrypointArgs) -> Result<drist::roles::Stop, BoxError> {
+        self.journal.add(format!("start {}", self.id));
+        Ok(drist::roles::Stop::none())
+    }
+}
+
+#[test]
+fn declarations_of_one_role_that_disagree_are_refused_before_anything_is_made() {
+    use drist::roles::{CheckConfig, DeclarationError, RoleDifference, make_task};
+    let j = Journal::new();
+    let dummy = {
+        let j = j.clone();
+        move || Versatile::made(&j, "dummy")
+    };
+    let prod = {
+        let j = j.clone();
+        move || Versatile::made(&j, "prod")
+    };
+    let cases = [
+        // asynchronous only under one condition, either way round
+        (
+            module![
+                make_task::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Dummy)
+                    .from(dummy.clone()),
+                make_async_task::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Prod)
+                    .from(prod.clone()),
+            ],
+            RoleDifference::Async,
+        ),
+        (
+            module![
+                make_async_task::<Versatile>(descriptor("v")).from(dummy.clone()),
+                make_task::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Prod)
+                    .from(prod.clone()),
+            ],
+            RoleDifference::Async,
+        ),
+        (
+            module![
+                make_task::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Dummy)
+                    .from(dummy.clone()),
+                make_service::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Prod)
+                    .from(prod.clone()),
+            ],
+            RoleDifference::Kind,
+        ),
+        (
+            module![
+                make_task::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Dummy)
+                    .from(dummy.clone()),
+                make_task::<Versatile>(Descriptor::new("v"))
+                    .tagged(Repo::Prod)
+                    .from(prod.clone()),
+            ],
+            RoleDifference::Descriptor,
+        ),
+    ];
+    for (module, difference) in cases {
+        let app = App::new("test", module![bundled(), module]);
+        for args in [["-u", "repo:prod", ":v"], ["-u", "repo:prod", ":all-tasks"]] {
+            for outcome in [run(&app, &args), run_async(&app, &args)] {
+                match outcome.failure() {
+                    LaunchFailure::Declaration(DeclarationError::RoleDeclarationsDisagree {
+                        role,
+                        key,
+                        first,
+                        second,
+                        differences,
+                    }) => {
+                        assert_eq!(role, "v");
+                        assert_eq!(*key, DIKey::of::<Versatile>());
+                        assert!(first.file().ends_with("roles_async.rs"), "{first}");
+                        assert!(first.line() < second.line(), "{first} {second}");
+                        assert_eq!(differences, &[difference]);
+                    }
+                    other => panic!("{difference:?} {args:?}: {other:?}"),
+                }
+            }
+        }
+        let report = app.check(&CheckConfig::new());
+        assert!(!report.ok());
+        assert!(
+            report
+                .invalid
+                .iter()
+                .any(|e| e.key == Some(DIKey::of::<Versatile>())),
+            "{report}"
+        );
+    }
+    j.expect(&[]);
+
+    // declarations that agree: the activation selects the binding that runs
+    let app = App::new(
+        "test",
+        module![
+            make_async_task::<Versatile>(descriptor("v"))
+                .tagged(Repo::Dummy)
+                .from(dummy),
+            make_async_task::<Versatile>(descriptor("v"))
+                .tagged(Repo::Prod)
+                .from(prod),
+        ],
+    );
+    run_async(&app, &["-u", "repo:prod", ":v"]).ok();
+    j.expect(&["made prod", "async task prod"]);
+}

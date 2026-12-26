@@ -157,8 +157,8 @@ pub use app::App;
 pub use bundled::{all_roles_descriptor, all_tasks_descriptor, bundled, help_descriptor};
 pub use check::CheckConfig;
 pub use error::{
-    ChoiceError, CommandLineError, DeclarationError, LaunchError, LaunchFailure, RunAllError,
-    RunAllFailure,
+    ChoiceError, CommandLineError, DeclarationError, LaunchError, LaunchFailure, RoleDifference,
+    RunAllError, RunAllFailure,
 };
 pub use info::{ActivationInfo, AppInfo, RoleBinding, RolesInfo};
 pub use launch::RunOptions;

@@ -332,9 +332,46 @@ pub enum DeclarationError {
         /// The other key, and where.
         second: (DIKey, Origin),
     },
+    /// Two declarations of one role, the same name and key bound under different conditions,
+    /// disagree.
+    RoleDeclarationsDisagree {
+        /// The name.
+        role: String,
+        /// The key of both declarations.
+        key: DIKey,
+        /// Where the role was declared first.
+        first: Origin,
+        /// Where the declaration that disagrees with the first is.
+        second: Origin,
+        /// What differs, at least one.
+        differences: Vec<RoleDifference>,
+    },
     /// The options of the application, together with those of the launcher, are declared
     /// wrongly.
     AppOptions(DeclarationErrors),
+}
+
+/// What two declarations of one role may disagree in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RoleDifference {
+    /// The descriptor: its documentation, its notes, its options or whether it takes free
+    /// arguments.
+    Descriptor,
+    /// Whether the role is a task or a service.
+    Kind,
+    /// Whether the role is asynchronous.
+    Async,
+}
+
+impl fmt::Display for RoleDifference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            RoleDifference::Descriptor => "the descriptor",
+            RoleDifference::Kind => "the kind",
+            RoleDifference::Async => "whether it is asynchronous",
+        })
+    }
 }
 
 impl DeclarationError {
@@ -345,6 +382,9 @@ impl DeclarationError {
             | DeclarationError::MalformedRoleName { key, origin, .. }
             | DeclarationError::RoleOptions { key, origin, .. } => Some((key.clone(), *origin)),
             DeclarationError::RoleNameClash { second, .. } => Some(second.clone()),
+            DeclarationError::RoleDeclarationsDisagree { key, second, .. } => {
+                Some((key.clone(), *second))
+            }
             DeclarationError::AppOptions(_) => None,
         }
     }
@@ -379,6 +419,21 @@ impl fmt::Display for DeclarationError {
                 "role name clash: {role:?} is declared by {} at {} and by {} at {}; every role needs a name of its own",
                 first.0, first.1, second.0, second.1
             ),
+            DeclarationError::RoleDeclarationsDisagree {
+                role,
+                key,
+                first,
+                second,
+                differences,
+            } => {
+                let differences: Vec<String> =
+                    differences.iter().map(ToString::to_string).collect();
+                write!(
+                    f,
+                    "the role {role:?} ({key}) is declared at {first} and at {second} with different {}; every declaration of a role must agree in its descriptor, its kind and whether it is asynchronous",
+                    differences.join(", ")
+                )
+            }
             DeclarationError::AppOptions(errors) => write!(
                 f,
                 "the options of the application are declared wrongly: {errors}"
