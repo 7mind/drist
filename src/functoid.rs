@@ -47,6 +47,10 @@ impl<'a> Args<'a> {
 /// trait is marked with [`#[drist::interface]`](macro@crate::interface); the mark is needed
 /// because `&dyn Trait` in a signature means a trait object that lives as long as the borrow,
 /// which is another type than the `dyn Trait` of the key.
+///
+/// It is implemented by the library and by the macro, and is not meant to be implemented by
+/// hand: `Key` must be the type the borrow is taken from, the type of the key, or the library
+/// panics when it looks the component up.
 #[diagnostic::on_unimplemented(
     message = "a component of type `{Self}` cannot be borrowed as a parameter",
     note = "mark the trait with #[drist::interface], or take `Arc<{Self}>`"
@@ -102,6 +106,9 @@ pub enum Access {
 ///
 /// Nothing is passed by value: a component is shared by everything that depends on it. A
 /// constructor that wants a copy takes `&T` and clones.
+///
+/// It is implemented by the library and is not meant to be implemented by hand: an
+/// implementation must take its value from the component of `Key`, or the library panics.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be a parameter of a constructor",
     note = "a parameter is `&T` or `Arc<T>`: a borrow of the component of type `T`, or a shared handle to it",
@@ -613,13 +620,15 @@ pub trait Inject<R, P>: Sized {
 ///
 /// The function is kept in a module and may be called once per locator, from any thread, so it
 /// is `Fn + Send + Sync + 'static`. An asynchronous constructor is a function that returns a
-/// future; its parameters are `Arc<T>`, because the future must not borrow them.
+/// future. The future is `'static`, so it must not keep a borrow of a parameter: an `async fn`
+/// or an `async` block that uses a parameter takes it as `Arc<T>`, while a function that reads
+/// a `&T` parameter and returns a future that does not borrow from it is accepted.
 ///
 /// The parameter `P` only tells the implementations apart.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a constructor",
     note = "a constructor is a function or a closure of up to 16 parameters, each `&T` or `Arc<T>`, that is `Send + Sync + 'static`; annotate the parameter types of a closure",
-    note = "a `&dyn Trait` parameter needs its trait to be marked with #[drist::interface]; an `async` constructor takes `Arc<T>` parameters only",
+    note = "a `&dyn Trait` parameter needs its trait to be marked with #[drist::interface]; the future of an asynchronous constructor must not keep a borrow of a parameter: an `async fn` or block that uses one takes `Arc<T>`",
     note = "a trait object behind a type alias (`type Alias = dyn Trait;`) cannot be borrowed as `&Alias`: write `&dyn Trait`, or take `Arc<Alias>`"
 )]
 pub trait IntoFunctoid<R, P>: Sized {

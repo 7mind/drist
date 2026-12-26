@@ -217,7 +217,8 @@ borrows the component of the key `T` for the call, or `Arc<T>`, which receives a
 keep. Nothing is taken by value: a component is shared by everything that depends on it, and a
 constructor that wants a copy takes `&T` and clones. A constructor returns the value, an `Arc` or a
 `Box` of it, a `Lifecycle` or an `AsyncLifecycle`, a `Result` of one of these, or a future of one
-of these.
+of these. When `Arc<I>` implements a marked trait as well as `I`, a constructor of the trait object
+that returns `Arc<I>` is ambiguous; it returns `Arc<dyn Trait>`.
 
 The key of a trait object, `make::<dyn Repository>()`, accepts any implementation of a trait that
 is marked with `#[drist::interface]`, and a constructor can then take `&dyn Repository`. The mark
@@ -345,8 +346,9 @@ fn databases() -> Module {
 }
 ```
 
-A field of type `Arc<T>` receives the component of `T`, a field of another type `T` a clone of it,
-and a field marked `#[default]` is filled with `Default::default()`. `annotate_type::<T>(name)`
+A field written `Arc<T>` receives the component of `T`, a field of another type `T` a clone of it,
+and a field marked `#[default]` is filled with `Default::default()`. The derive sees how a type is
+written: an alias of `Arc` under another name is an ordinary type to it. `annotate_type::<T>(name)`
 names the only unnamed parameter of type `T`, and refuses a type that several parameters have.
 
 ### Functoids
@@ -450,10 +452,12 @@ let url = injector
     .await?;
 ```
 
-An asynchronous constructor takes `Arc<T>` parameters only, because its future must not borrow
-them. The steps still run one after another, never at the same time. Dropping the future of
-`produce_async` or `run_async` before it is ready releases what was acquired so far as dropping a
-locator does: synchronous releases run, asynchronous ones do not.
+The future of an asynchronous constructor must not keep a borrow of a parameter, because it has to
+be `'static`: an `async fn` or an `async` block that uses a parameter takes it as `Arc<T>`, and a
+function that reads `&T` and returns a future that does not borrow from it is accepted. The steps
+still run one after another, never at the same time. Dropping the future of `produce_async` or
+`run_async` before it is ready releases what was acquired so far as dropping a locator does:
+synchronous releases run, asynchronous ones do not.
 
 ### Subcontexts
 
@@ -528,10 +532,11 @@ let for_test = app.overridden_by(module![make::<dyn Repository>().from(|| FakeRe
 An override replaces every binding of the key, whatever its tags. Elements of sets and
 modifications accumulate. A set overridden by a single binding is a definition error.
 
-A module holds a definition once. A function without captured state and a closure that captures
-nothing are the same implementation wherever the module is built, so a function that returns a
-module can be called from several places and the results combined. A closure that captures, a
-value given to `from_value` and a function pointer are each the same only as that instance.
+A module holds a definition once. A function and a closure whose captures have no size (one that
+captures nothing, for instance) have no state and are the same implementation wherever the module
+is built, so a function that returns a module can be called from several places and the results
+combined. A closure that captures something of non-zero size, a value given to `from_value` and a
+function pointer are each the same only as that instance.
 
 ## Planning, running, verifying
 
@@ -834,8 +839,8 @@ Deliberate differences:
 
 A binding is identified as upstream identifies it where its implementation has no state: two
 definitions with one key, tags and stateless implementation are one binding. A closure that
-captures, a value and a function pointer are identified by their instance. (Gore, which cannot
-compare Go functions, identifies every binding by its definition.)
+captures something of non-zero size, a value and a function pointer are identified by their
+instance. (Gore, which cannot compare Go functions, identifies every binding by its definition.)
 
 The role launcher and its command-line parser are ported from distage-framework, through Gore; see
 [Roles](#roles) above and [docs/roles.md](docs/roles.md).
@@ -938,6 +943,8 @@ a compiled example, and that every quoted output is what the example prints.
 - Provisioning is sequential, also when it is asynchronous: the steps of a plan never run at the
   same time.
 - Dependency cycles are rejected, not resolved.
+- Subcontexts nest, and validating, planning, verifying and dropping a module recurse once per
+  level of nesting: the depth of nesting is limited by the stack.
 - `&Alias` with `type Alias = dyn Trait;` cannot be a parameter: write `&dyn Trait`, take
   `Arc<Alias>`, or declare `type Alias<'a> = dyn Trait + 'a`.
 - A trait with a lifetime parameter or an associated type cannot be marked with

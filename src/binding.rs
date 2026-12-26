@@ -241,11 +241,12 @@ pub(crate) struct BindingData {
 /// and what makes the component.
 ///
 /// Two bindings are equal when they are the same definition: the same kind, key, tags and
-/// annotations, and the same implementation. An implementation without state, such as a
-/// function or a closure that captures nothing, is the same wherever it is written; one with
-/// state, such as a closure that captures or a value, is the same only as that instance. A
-/// module holds equal bindings once, so a module that a function builds can be included from
-/// several places.
+/// annotations, and the same implementation. An implementation without state is the same
+/// wherever it is written: a function, and a closure whose captures have no size, which
+/// includes one that captures nothing. One with state is the same only as that instance: a
+/// closure that captures something of non-zero size, a function pointer, a value. A module
+/// holds equal bindings once, so a module that a function builds can be included from several
+/// places.
 ///
 /// It prints on one line:
 /// `make dyn Repository {repo:prod} := Postgres::connect(&Config) (src/main.rs:45)`.

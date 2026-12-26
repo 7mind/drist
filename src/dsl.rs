@@ -815,6 +815,10 @@ impl<K: ?Sized> Clone for Modification<K> {
 /// modifications of a key whose condition the activation satisfies are applied in the order of
 /// their definition, after the component was made and before anything receives it. Modifying a
 /// key that nothing makes is a planning error.
+///
+/// A modification replaces the component. A release that the constructor registered stays and
+/// runs when the locator is closed, after the original value was replaced and possibly dropped,
+/// so a release must own what it needs.
 #[track_caller]
 pub fn modify<K: ?Sized + Send + Sync + 'static>() -> Modify<K> {
     Modify {
@@ -967,6 +971,10 @@ impl<T: ?Sized> Clone for MakeSubcontext<T> {
 ///
 /// The module of a subcontext is planned and verified together with the module around it, under
 /// the same activation.
+///
+/// Subcontexts can be nested: the module of a subcontext may bind further subcontexts.
+/// Validating, planning, verifying and dropping a module recurse once per level of nesting, so
+/// the depth of nesting is limited by the stack of the thread that does it.
 #[track_caller]
 pub fn make_subcontext<T: ?Sized + Send + Sync + 'static>(
     module: impl Into<Module>,

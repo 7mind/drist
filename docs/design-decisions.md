@@ -46,25 +46,28 @@ definition and returned by `Module::validate`, by planning and by verification: 
 position or type that a functoid does not have, an empty dependency name, two choices of one axis
 on a binding, a key bound both as a set and as a single component, a modification of a set, an
 override of a set by a single binding (which leaves the declaration and the elements behind), and
-an axis that is declared wrongly. Rejected, as in Gore: panicking where the definition is written, and a `Result`
-from every step of the DSL.
+an axis that is declared wrongly. Rejected, as in Gore: panicking where the definition is written,
+and a `Result` from every step of the DSL.
 
 **A component is an `Arc<T>`, and nothing is taken by value.** A component is shared by everything
 that depends on it, so a constructor receives `&T`, borrowed for the call, or `Arc<T>`, a handle to
 keep. Taking `T` by value would need `T: Clone` or a move out of a shared value, and would make the
 cost of a clone invisible; a constructor that wants a copy takes `&T` and clones. `T` is
-`Send + Sync + 'static`, because a locator may be read from any thread. An asynchronous
-constructor takes `Arc<T>` only: a future that borrows a parameter cannot be required to be `Send`
-on stable Rust.
+`Send + Sync + 'static`, because a locator may be read from any thread. The future of an
+asynchronous constructor must not keep a borrow of a parameter: it has to be `'static`, since a
+future that borrows a parameter cannot be required to be `Send` on stable Rust. An `async fn` or an
+`async` block that uses a parameter therefore takes `Arc<T>`; a function that reads `&T` and returns
+a future that does not borrow from it is accepted.
 
 **Binding identity follows upstream where the implementation has no state.** Scala distage treats a
 module as a set: two bindings with the same key, implementation and tags are one. Gore could not,
 because Go functions cannot be compared, and identifies a binding by its definition. In Rust every
-function item and every closure has a type of its own, so a function or a closure that captures
-nothing is identified by its type: the same definition written in a function that builds a module
-is one binding however often the function is called, and a module that two others include is there
-once. A closure that captures, a value given to `from_value` and a function pointer are identified
-by their instance, as upstream compares instances. Two elements of a set with one stateless
+function item and every closure has a type of its own, so a function or a closure whose captures
+have no size (one that captures nothing, for instance) is identified by its type: the same
+definition written in a function that builds a module is one binding however often the function is
+called, and a module that two others include is there once. A closure that captures something of
+non-zero size, a value given to `from_value` and a function pointer are identified by their
+instance, as upstream compares instances. Two elements of a set with one stateless
 implementation are therefore one element, as upstream has it.
 
 **Every step of the DSL is a value.** `tagged`, `named`, `from` and the others take the definition
@@ -228,9 +231,10 @@ that is declared and not needed may be left out, as upstream allows; one that is
 refused.
 
 **Whether a run must be awaited is a property of the run.** `Plan::is_async` does not count the
-plans of subcontexts, because a run is asked for on its own. `Subcontext::plan().is_async()` tells
-whether the steps of a run must be awaited; it does not count an asynchronous function given to
-`extract_with`. The synchronous `run` refuses a run in either case, before anything runs.
+plans of subcontexts, because a run is asked for on its own. `Subcontext::is_async` tells whether a
+run must be awaited, counting an asynchronous function given to `extract_with`;
+`Subcontext::plan().is_async()` speaks of the steps of a run only. The synchronous `run` refuses a
+run that must be awaited, before anything runs.
 
 **Assisted injection is a function type.** A factory is the key
 `dyn Fn(A) -> R + Send + Sync`, bound with `make::<…>().from_factory(f)`. The function takes

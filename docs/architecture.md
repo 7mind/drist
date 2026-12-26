@@ -140,6 +140,7 @@ Whether a binding is asynchronous is known from the type of what its constructor
 of its release, when the definition is built. A step is asynchronous when its binding, a
 modification or an element is. `Plan::is_async` tells whether a plan has such a step; the
 plans of subcontexts do not count, because a run is asked for on its own.
+`Subcontext::is_async` tells whether a run has to be awaited, counting its extracting function.
 
 `execute` in `src/produce.rs` is an `async fn`, and it is the only code that executes a plan.
 A provider returns either the component or a future of it; the engine awaits the future.
@@ -207,7 +208,8 @@ implemented for functions and closures of up to 16 parameters, each of which imp
 What a constructor returns becomes the component through `Outcome<K, M>`, chosen by the
 compiler when the definition is built: `K`, `Arc<K>`, `Box<K>`, an implementation of a marked
 trait, `Lifecycle`, `AsyncLifecycle`, `Result` of these, or a future of these. Each form says
-whether it must be awaited.
+whether it must be awaited. When `Arc<I>` implements the marked trait as well as `I`, a
+returned `Arc<I>` fits two forms and the compiler asks for a type: `Arc<dyn Trait>` settles it.
 
 The combinators are `map`, `map2`, `zip`, `add_dependency` (and its named and key forms),
 `annotate_arg` and `annotate_type`. A position or a type that the functoid does not have is a
@@ -218,15 +220,17 @@ that drops a `Lifecycle` without returning it, for example because the other sid
 failed, loses its release. `Lifecycle::map` runs the release when its own function panics;
 `AsyncLifecycle::map` cannot.
 
-**Identity.** A function item or a closure that captures nothing has a type of size zero. Its
-identity is that type. A composition of such functions is identified by its structure: the
-operation (`map`, `map2`, a resource, a factory) and the identities of its parts in order.
-Anything else is identified by its instance: a closure that captures, a function pointer, a
-value given with `from_value` or `Functoid::pure`, and a composition with one such part. Two
-bindings are equal when they have the same kind, key, tags (in any order), annotations,
-defects, identity and parameters; the binding of a subcontext also compares its module, its
-local dependencies and its extracting function. The position of the definition is not part of
-it.
+**Identity.** A function item, and a closure whose captures have no size (one that captures
+nothing, for instance), has a type of size zero and no state. Its identity is that type, so two
+such closures from one expression are one implementation even when each captured a value of a
+type of size zero. A composition of such functions is identified by its structure: the operation
+(`map`, `map2`, a resource, a factory) and the identities of its parts in order. Anything else is
+identified by its instance: a closure that captures something of non-zero size, a function
+pointer, a value given with `from_value` or `Functoid::pure`, and a composition with one such
+part. Two bindings are equal when they have the same kind, key, tags (in any order),
+annotations, defects, identity and parameters; the binding of a subcontext also compares its
+module, its local dependencies and its extracting function. The position of the definition is
+not part of it.
 
 ## Background workers
 
@@ -297,14 +301,16 @@ it, on the ordinary path of releases: closing, dropping, and the cleanup after a
   implementation `I`, for `dyn Trait` and for `dyn Trait + Send + Sync`. It implements the
   `Borrowable` that lets a constructor take `&dyn Trait` for `dyn Trait + Send + Sync`, and
   for `dyn Trait` when the trait names `Send` and `Sync` as supertraits or the attribute is
-  written `#[drist::interface(sync)]`. It refuses a trait with a lifetime
+  written `#[drist::interface(sync)]`; for a trait that is `'static`, the trait object itself is
+  borrowed, as it has no shorter lifetime. It refuses a trait with a lifetime
   parameter or an associated type without a default, whose trait object it cannot name.
-- `#[derive(Axis)]` makes an enumeration of unit variants an axis: the name in kebab case, the
-  variants in the order of their declaration, `#[axis(name = "...")]` and
-  `#[axis(rename = "...")]` for other names.
-- `#[derive(Component)]` makes a struct a component built from its fields: `Arc<T>` receives
-  the component, another type a clone of it, `#[id("name")]` a named component, `#[default]`
-  its `Default` value; at most 16 dependencies.
+- `#[derive(Axis)]` makes an enumeration of unit variants, without generic parameters and
+  without a `where` clause, an axis: the name in kebab case, the variants in the order of their
+  declaration, `#[axis(name = "...")]` and `#[axis(rename = "...")]` for other names.
+- `#[derive(Component)]` makes a struct a component built from its fields: a type written
+  `Arc<T>` receives the component, another type a clone of it (`&'static T` included),
+  `#[id("name")]` a named component, `#[default]` its `Default` value; at most 16 dependencies.
+  It sees how a type is written, so an alias of `Arc` under another name is another type to it.
 
 ## `drist::cli` and `drist::roles`
 

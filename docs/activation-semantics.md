@@ -522,10 +522,11 @@ digest of the recording program.
 | 8 | The verifier checks each axis on its own | Exact: the verdict of planning under every permitted complete activation | The first two modules of the table under "The upstream verifier" |
 | 9 | A shadowed binding is a verification failure; so is a binding on an axis that is not saturated | One notion: a binding that is never selected although it could be | Both upstream checks approximate it |
 
-Row 3 in detail. A function item and a closure that captures nothing have a type of their own and
-no state, so such an implementation is identified by its type: a module that a function builds is
-the same bindings however often the function is called, and two modules that include it have each
-binding once. A closure that captures, a value given with `from_value` and a function pointer are
+Row 3 in detail. A function item and a closure whose captures have no size (one that captures
+nothing, for instance) have a type of their own and no state, so such an implementation is
+identified by its type: a module that a function builds is the same bindings however often the
+function is called, and two modules that include it have each binding once. A closure that
+captures something of non-zero size, a value given with `from_value` and a function pointer are
 identified by their instance. Tags, the name of the key, annotations and named parameters are part
 of a binding; where it was written is not.
 
@@ -538,7 +539,7 @@ of a binding; where it was written is not.
     assert_eq!(twice.bindings().len(), 1);
     assert_eq!(outcome(&twice, ()), "default");
 
-    // a function pointer, like a closure that captures and a value, is identified by its instance
+    // a function pointer, like a closure with state and a value, is identified by its instance
     let pointer: fn() -> Chosen = the_default;
     let pointers = module![
         make::<Chosen>().from(pointer),

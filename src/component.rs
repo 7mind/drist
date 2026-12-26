@@ -69,6 +69,9 @@ pub(crate) fn unerase<K: ?Sized + Send + Sync + 'static>(component: &Erased) -> 
 ///
 /// A trait that cannot be marked, such as a trait of another crate, needs no declaration when
 /// the constructor itself returns `Arc<dyn Trait>` or `Box<dyn Trait>`.
+///
+/// It is implemented by the macro and is not meant to be implemented by hand: `upcast` must
+/// return the same object, as the trait object.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not declared as an interface of `{I}`",
     note = "mark the trait with #[drist::interface], or return `Arc<{Self}>` or `Box<{Self}>` from the constructor"
@@ -105,7 +108,14 @@ use markers::*;
 /// a `K`, an `Arc<K>`, a `Box<K>`, or an implementation of the trait `K` that is marked with
 /// [`#[drist::interface]`](macro@crate::interface), also inside an `Arc` or a `Box`.
 ///
-/// It is implemented by the library; the parameter `M` only tells the implementations apart.
+/// When `Arc<I>` implements the trait as well as `I`, as a forwarding implementation does, an
+/// `Arc<I>` is both an implementation and an implementation inside an `Arc`: a constructor that
+/// returns it is ambiguous, and the compiler asks for a type. Returning `Arc<dyn Trait>`
+/// settles it.
+///
+/// It is implemented by the library; the parameter `M` only tells the implementations apart. It
+/// is not meant to be implemented by hand: an implementation must return the value as the
+/// component of `K` itself.
 #[diagnostic::on_unimplemented(
     message = "a `{Self}` cannot serve as the component `{K}`",
     note = "it may be a `{K}`, an `Arc<{K}>`, a `Box<{K}>`, or an implementation of a trait marked with #[drist::interface]"
@@ -328,7 +338,12 @@ pub enum Settled<K: ?Sized> {
 /// | `Result<X, E>` | the value; an error fails provisioning |
 /// | a future of any of these | the value, awaited; the binding is asynchronous |
 ///
-/// It is implemented by the library; the parameter `M` only tells the implementations apart.
+/// A constructor of the trait object `K` that returns `Arc<I>`, where `Arc<I>` implements the
+/// trait as well as `I`, is ambiguous ([`IntoShared`]); it returns `Arc<K>` instead.
+///
+/// It is implemented by the library; the parameter `M` only tells the implementations apart. It
+/// is not meant to be implemented by hand: the library relies on `ASYNC` being true exactly when
+/// the result or its release needs awaiting, and panics when it is not.
 #[diagnostic::on_unimplemented(
     message = "a constructor that returns `{Self}` cannot make the component `{K}`",
     note = "it may return `{K}`, `Arc<{K}>`, `Box<{K}>`, an implementation of a trait marked with #[drist::interface], a `Lifecycle`, a `Result` of one of these, or a future of one of these"
@@ -546,6 +561,11 @@ where
 /// the component of type `&'static T`; a field that borrows with any other lifetime is refused.
 /// `#[id("name")]` asks for a named component, and `#[default]` fills a field with
 /// `Default::default()` instead of a component.
+///
+/// The derive sees how the type of a field is written, not what it resolves to. A type written
+/// as a path whose last segment is `Arc` with one type argument, such as `Arc<T>` or
+/// `std::sync::Arc<T>`, is taken for `Arc<T>`. An alias of `Arc` under another name is taken
+/// for an ordinary type: its field receives a clone of the component of type `Arc<T>`.
 pub trait Component: Sized + Send + Sync + 'static {
     /// The functoid that makes the value from its dependencies.
     fn constructor() -> Functoid<Self>;

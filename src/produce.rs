@@ -375,8 +375,8 @@ impl Injector {
     /// The asynchronous form of [`Injector::run`]: the plan may have asynchronous steps, and
     /// what the function returns is awaited before the components are released.
     ///
-    /// The future that the function returns must not borrow its parameters: an asynchronous
-    /// function takes `Arc<T>`.
+    /// The future that the function returns must not keep a borrow of a parameter: an `async`
+    /// block or an `async fn` that uses a parameter takes it as `Arc<T>`.
     pub async fn run_async<F, Fut, P>(
         &self,
         module: &Module,

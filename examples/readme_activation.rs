@@ -557,7 +557,7 @@ fn identity() {
     assert_eq!(twice.bindings().len(), 1);
     assert_eq!(outcome(&twice, ()), "default");
 
-    // a function pointer, like a closure that captures and a value, is identified by its instance
+    // a function pointer, like a closure with state and a value, is identified by its instance
     let pointer: fn() -> Chosen = the_default;
     let pointers = module![
         make::<Chosen>().from(pointer),
