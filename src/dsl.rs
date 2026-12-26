@@ -461,7 +461,8 @@ impl<K: ?Sized + Send + Sync + 'static> Bound<K> {
         self.add_dependency_key(DIKey::named::<T>(name))
     }
 
-    fn add_dependency_key(mut self, key: DIKey) -> Bound<K> {
+    /// Declares a further dependency on the component of a key; see [`Bound::add_dependency`].
+    pub fn add_dependency_key(mut self, key: DIKey) -> Bound<K> {
         if let Some(provider) = &mut self.draft.provider {
             provider.add_dependency(key);
         }
@@ -857,6 +858,13 @@ impl<K: ?Sized + Send + Sync + 'static> Modification<K> {
         self.draft.tags.extend(choices.into_choices());
         self
     }
+
+    /// Attaches a value to the definition, which planning ignores and
+    /// [`Binding::annotation`] reads back.
+    pub fn annotated<A: Any + PartialEq + Send + Sync>(mut self, value: A) -> Modification<K> {
+        self.draft.annotations.push(Annotation::new(value));
+        self
+    }
 }
 
 impl<K: ?Sized> IntoBindings for Modification<K> {
@@ -878,6 +886,8 @@ impl<K: ?Sized> IntoBindings for Modification<K> {
 pub struct MakeSubcontext<T: ?Sized> {
     draft: Draft,
     def: SubcontextDef,
+    /// What is wrong with the extracting function; a later one replaces it with its mistakes.
+    extract_defects: Vec<String>,
     result: KeyMarker<T>,
 }
 
@@ -886,6 +896,7 @@ impl<T: ?Sized> Clone for MakeSubcontext<T> {
         MakeSubcontext {
             draft: self.draft.clone(),
             def: self.def.clone(),
+            extract_defects: self.extract_defects.clone(),
             result: self.result,
         }
     }
@@ -927,6 +938,7 @@ pub fn make_subcontext<T: ?Sized + Send + Sync + 'static>(
     MakeSubcontext {
         draft: Draft::new(DIKey::of::<Subcontext<T>>(), BindingKind::Make, origin),
         def,
+        extract_defects: Vec::new(),
         result: KeyMarker::new(),
     }
 }
@@ -971,12 +983,11 @@ impl<T: ?Sized + Send + Sync + 'static> MakeSubcontext<T> {
         R: Outcome<T, M> + 'static,
     {
         let functoid = extractor.into_functoid();
-        self.draft.defects.extend(
-            functoid
-                .defects
-                .iter()
-                .map(|d| format!("extract_with: {d}")),
-        );
+        self.extract_defects = functoid
+            .defects
+            .iter()
+            .map(|d| format!("extract_with: {d}"))
+            .collect();
         self.def.extract = Some(Provider::of::<T, R, M>(functoid));
         self
     }
@@ -985,6 +996,7 @@ impl<T: ?Sized + Send + Sync + 'static> MakeSubcontext<T> {
 impl<T: ?Sized> IntoBindings for MakeSubcontext<T> {
     fn into_bindings(self) -> Vec<Binding> {
         let mut draft = self.draft;
+        draft.defects.extend(self.extract_defects);
         draft.sub = Some(self.def);
         vec![draft.seal()]
     }

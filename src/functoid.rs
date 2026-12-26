@@ -373,7 +373,9 @@ impl<R: 'static> Functoid<R> {
         self.add_dependency_key(DIKey::named::<T>(name))
     }
 
-    pub(crate) fn add_dependency_key(mut self, key: DIKey) -> Functoid<R> {
+    /// Declares a further dependency on the component of a key; see
+    /// [`Functoid::add_dependency`].
+    pub fn add_dependency_key(mut self, key: DIKey) -> Functoid<R> {
         // the added parameter has a slot among the arguments that the function never reads
         let passed = self.params.len();
         let inner = self.call;
