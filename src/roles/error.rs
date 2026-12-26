@@ -12,7 +12,9 @@ use crate::key::DIKey;
 use super::info::format_axes;
 use super::logger::{ParseFormatError, ParseLevelError};
 
-/// Why a launch failed: every failure, in the order in which they happened.
+/// Why a launch failed: every failure, in the order of the steps of the launch. The cause given
+/// to [`ShutdownInitiator::fail`](super::ShutdownInitiator::fail) comes last, whenever it was
+/// given.
 ///
 /// It prints one failure per line.
 #[derive(Debug)]

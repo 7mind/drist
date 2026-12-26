@@ -111,7 +111,7 @@
 //! | the interrupt is requested while services start | starts no further service, stops those that run, releases | none |
 //! | a service fails to stop or panics (step 8) | stops the others all the same, releases | `ServiceStopFailed`, for each |
 //! | a release fails (step 9) | runs the other releases all the same | `Library` |
-//! | [`ShutdownInitiator::fail`] | steps 8 and 9 | `Shutdown` |
+//! | [`ShutdownInitiator::fail`] | steps 8 and 9 | `Shutdown`, after the other failures |
 //!
 //! # What the launcher provides
 //!

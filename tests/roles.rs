@@ -948,6 +948,79 @@ fn a_component_ends_the_application_through_the_shutdown_initiator() {
 }
 
 #[test]
+fn the_cause_given_to_fail_comes_last_whenever_it_was_given() {
+    // a task that calls fail and then fails
+    let app = App::new(
+        "test",
+        module![
+            make_task::<TestTask>(descriptor("t")).from(|shutdown: &ShutdownInitiator| {
+                let shutdown = shutdown.clone();
+                TestTask::doing(&Journal::new(), "t", move |_| {
+                    shutdown.fail(Boom);
+                    Err("the task failed".into())
+                })
+            })
+        ],
+    );
+    assert!(matches!(
+        run(&app, &[":t"]).failures(),
+        [LaunchFailure::TaskFailed { .. }, LaunchFailure::Shutdown { cause }] if is_boom(cause)
+    ));
+
+    // a stop that calls fail
+    let app = App::new(
+        "test",
+        module![make_service::<TestService>(descriptor("s")).from(
+            |shutdown: &ShutdownInitiator| {
+                let shutdown = shutdown.clone();
+                TestService::new(&Journal::new(), "s").stopping(move || {
+                    shutdown.fail(Boom);
+                    Ok(())
+                })
+            }
+        )],
+    );
+    assert!(matches!(
+        run(&app, &[":s"]).failure(),
+        LaunchFailure::Shutdown { cause } if is_boom(cause)
+    ));
+
+    // a service that calls fail and then fails to start
+    let app = App::new(
+        "test",
+        module![make_service::<TestService>(descriptor("s")).from(
+            |shutdown: &ShutdownInitiator| {
+                let shutdown = shutdown.clone();
+                TestService::new(&Journal::new(), "s").starting(move || {
+                    shutdown.fail(Boom);
+                    Err("the service failed to start".into())
+                })
+            }
+        )],
+    );
+    assert!(matches!(
+        run(&app, &[":s"]).failures(),
+        [LaunchFailure::ServiceStartFailed { .. }, LaunchFailure::Shutdown { cause }] if is_boom(cause)
+    ));
+
+    // a constructor that calls fail and then fails
+    let app = App::new(
+        "test",
+        module![
+            make::<i32>().from(|shutdown: &ShutdownInitiator| -> Result<i32, BoxError> {
+                shutdown.fail(Boom);
+                Err("the constructor failed".into())
+            }),
+            task_role(&Journal::new(), "t", &[]).add_dependency::<i32>(),
+        ],
+    );
+    assert!(matches!(
+        run(&app, &[":t"]).failures(),
+        [LaunchFailure::Library(Error::Provisioning(_)), LaunchFailure::Shutdown { cause }] if is_boom(cause)
+    ));
+}
+
+#[test]
 fn an_interrupt_before_the_work_is_done_stops_the_launch() {
     // requested while a task runs: the next task does not start, and that is a failure
     let j = Journal::new();
