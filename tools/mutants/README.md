@@ -56,3 +56,6 @@ failures, what must be awaited, the shutdown initiator, the log, the bundled rol
 check, the exit status of `main`; `docs/roles.md` and Gore's launcher mutants) and `latch` (what
 the requests to stop are made of). A rule of the latch whose breaking makes a test wait forever
 has no entry: a test that does not end proves nothing.
+
+Removed as equivalent: "check: a selection that leaves no role passes on". Verification refuses
+a run without roots, so `App::check` refuses such a selection all the same.

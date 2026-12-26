@@ -1909,11 +1909,6 @@ entry('roles', 'check: an unknown role in a selection is ignored', ROLES_CHECK_R
       '''    if !unknown.is_empty() {''',
       '''    if false && !unknown.is_empty() {''', ROLES_CHECK)
 
-# Gore. "a selection that leaves no role".
-entry('roles', 'check: a selection that leaves no role passes on', ROLES_CHECK_RS,
-      '''    if out.is_empty() {''',
-      '''    if false && out.is_empty() {''', ROLES_CHECK)
-
 # Gore. CheckConfig::exclude_activations.
 entry('roles', 'check: the excluded activations are ignored', ROLES_CHECK_RS,
       '''                verify.exclude(combination)''',
@@ -2102,9 +2097,9 @@ entry('latch', 'forward: a latch set already does not set its follower', LATCH_R
 # poll_set: "registering its waker" -- the waker of the latest poll is the one woken.
 entry('latch', 'poll: a future polled again keeps the waker of its first poll', LATCH_RS,
       '''                Some(entry) => Some(std::mem::replace(&mut entry.1, waker)),''',
-      '''                Some(_entry) => Some(waker),''', LATCH)
+      '''                Some(_entry) => Some(waker),''', LATCH + [['--test', 'requirements_roles']])
 
 # Latch::wait_timeout: "returns whether it is set."
 entry('latch', 'wait_timeout: a wait that timed out says the latch is set', LATCH_RS,
       '''                    _ => return false,''',
-      '''                    _ => return true,''', [['--test', 'fork']] + LATCH)
+      '''                    _ => return true,''', [['--test', 'fork']] + LATCH + [['--test', 'requirements_roles']])
