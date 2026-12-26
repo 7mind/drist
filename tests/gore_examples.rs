@@ -38,9 +38,9 @@ impl Greeter for Casual {
     }
 }
 
-fn new_polite(title: &String) -> Polite {
+fn new_polite(title: Arc<String>) -> Polite {
     Polite {
-        title: title.clone(),
+        title: title.to_string(),
     }
 }
 
