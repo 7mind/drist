@@ -23,6 +23,8 @@ mod produce;
 mod set;
 pub(crate) mod solver;
 mod subcontext;
+#[cfg(test)]
+mod tests;
 mod verify;
 
 pub use axis::{Activation, Axis, AxisInfo, Choice, ChoiceParseError, IntoChoices, parse_choices};

@@ -21,7 +21,12 @@ impl<'a> Args<'a> {
     }
 
     fn component<K: ?Sized + Send + Sync + 'static>(self, index: usize) -> &'a Arc<K> {
-        unerase::<K>(&self.values[index])
+        unerase::<K>(self.erased(index))
+    }
+
+    /// The component of the parameter at `index`, without its type.
+    pub(crate) fn erased(self, index: usize) -> &'a Erased {
+        &self.values[index]
     }
 
     pub(crate) fn range(self, from: usize, to: usize) -> Args<'a> {

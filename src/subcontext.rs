@@ -1,6 +1,7 @@
 //! Subcontexts: parts of the graph that are made anew for every run.
 
 use std::future::Future;
+use std::panic::resume_unwind;
 use std::sync::{Arc, Weak};
 
 use crate::binding::{Binding, BindingData, BindingKind, MadeErased, Origin, Produced, Provider};
@@ -11,7 +12,7 @@ use crate::key::DIKey;
 use crate::locator::{Locator, LocatorInner};
 use crate::module::Module;
 use crate::plan::{Plan, StepKind};
-use crate::produce::{closed, execute, finish};
+use crate::produce::{caught, closed, execute, finish};
 
 /// What the binding of a subcontext adds to an ordinary binding.
 #[derive(Clone)]
@@ -151,9 +152,18 @@ impl SubcontextCore {
                 })
             })
             .collect();
-        let produced = match (extract.call)(Args::new(&arguments)) {
-            Produced::Ready(made) => made,
-            Produced::Pending(future) => future.await,
+        let extracting = caught(async {
+            match (extract.call)(Args::new(&arguments)) {
+                Produced::Ready(made) => made,
+                Produced::Pending(future) => future.await,
+            }
+        });
+        let produced = match extracting.await {
+            Ok(produced) => produced,
+            Err(panic) => {
+                let _ = child.inner().close_async().await;
+                resume_unwind(panic)
+            }
         };
         match produced {
             Ok(MadeErased { value, release }) => {
@@ -374,9 +384,17 @@ impl<T: ?Sized + Send + Sync + 'static> Run<'_, T> {
         function: impl FnOnce(Arc<T>) -> Fut,
     ) -> Result<Fut::Output, Error> {
         let (component, child) = self.subcontext.core.produce(self.locals).await?;
-        let result = function(Arc::clone(unerase::<T>(&component))).await;
+        let shared = Arc::clone(unerase::<T>(&component));
         drop(component);
-        closed(child.inner().close_async().await)?;
-        Ok(result)
+        match caught(async { function(shared).await }).await {
+            Ok(result) => {
+                closed(child.inner().close_async().await)?;
+                Ok(result)
+            }
+            Err(panic) => {
+                let _ = child.inner().close_async().await;
+                resume_unwind(panic)
+            }
+        }
     }
 }
