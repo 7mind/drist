@@ -126,3 +126,13 @@ fn map2_gives_each_functoid_its_own_arguments_when_a_key_repeats() {
         .expect("the run succeeds");
     assert_eq!(result, (4, 3));
 }
+
+#[test]
+fn two_compositions_of_one_part_with_state_are_two_definitions() {
+    let counted = Functoid::pure(1u32);
+    let app = module![
+        make::<u32>().from(counted.clone().map(increment)),
+        make::<u32>().from(counted.map(increment)),
+    ];
+    assert_eq!(app.bindings().len(), 2, "{app}");
+}

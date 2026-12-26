@@ -253,6 +253,53 @@ mod tests {
 
     // "Any implementation of the trait can then be bound to the key `dyn Trait` and to the key
     // `dyn Trait + Send + Sync`", whether or not the trait object is borrowable.
+    /// The numbers of lifetime parameters of the `Borrowable` impls of the expansion.
+    fn borrowable_lifetimes(item: TokenStream) -> Vec<usize> {
+        let expanded = expand(quote!(), item).expect("the trait is accepted");
+        let file: syn::File = syn::parse2(expanded).expect("the expansion is a list of items");
+        file.items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Impl(implementation)
+                    if implementation
+                        .trait_
+                        .as_ref()
+                        .and_then(|(path, _)| path.segments.last())
+                        .is_some_and(|segment| segment.ident == "Borrowable") =>
+                {
+                    Some(implementation.generics.lifetimes().count())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    // the trait object of a trait that is `'static` is borrowed as itself, with no shorter
+    // lifetime, whichever way the bound is written
+    #[test]
+    fn a_static_trait_object_is_borrowed_without_a_lifetime_parameter() {
+        for item in [
+            quote!(
+                trait A: Send + Sync + 'static {}
+            ),
+            quote!(
+                trait A where
+                    Self: Send + Sync + 'static,
+                {
+                }
+            ),
+        ] {
+            let text = item.to_string();
+            assert_eq!(borrowable_lifetimes(item), [0, 0], "{text}");
+        }
+        assert_eq!(
+            borrowable_lifetimes(quote!(
+                trait A: Send + Sync {}
+            )),
+            [1, 1]
+        );
+    }
+
     #[test]
     fn both_trait_objects_are_interfaces() {
         for item in [
