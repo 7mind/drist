@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::component::markers::IsFunctoid;
 use crate::component::{Erased, unerase};
-use crate::key::{DIKey, short_function_name};
+use crate::key::{DIKey, short_function_name, short_type_name};
 
 /// The components resolved for one call, in the order of the parameters that asked for them.
 #[doc(hidden)]
@@ -435,6 +435,26 @@ impl<R> fmt::Debug for Functoid<R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Functoid({})", self.signature())
     }
+}
+
+/// The functoid of a derived [`Component`](crate::Component): `function` makes the value from
+/// its dependencies, and `names` lists the positions of the parameters that depend on named
+/// components.
+#[doc(hidden)]
+pub fn component_functoid<T: 'static, F, P>(
+    function: F,
+    names: &[(usize, &'static str)],
+) -> Functoid<T>
+where
+    F: IntoFunctoid<T, P>,
+{
+    let mut functoid = function
+        .into_functoid()
+        .renamed(&short_type_name(std::any::type_name::<T>()));
+    for (index, name) in names {
+        functoid = functoid.annotate_arg(*index, *name);
+    }
+    functoid
 }
 
 pub(crate) fn annotate_arg(

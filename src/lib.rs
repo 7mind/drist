@@ -48,5 +48,5 @@ pub use drist_macros::{Axis, Component, interface};
 pub mod __private {
     pub use crate::component::markers;
     pub use crate::component::{AcquiredSettled, Made, ReleaseHandle, Settled};
-    pub use crate::functoid::Args;
+    pub use crate::functoid::{Args, component_functoid};
 }
