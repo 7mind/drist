@@ -142,15 +142,27 @@ impl LocatorInner {
         })
     }
 
-    /// What was preset and what a failed step left behind goes last.
-    fn let_go_of_the_rest(&self) {
+    /// What was preset and what a failed step left behind goes last. A destructor that panics
+    /// is a release that failed, as for the components that were made.
+    fn let_go_of_the_rest(&self, errors: &mut Vec<ReleaseError>) {
         let rest = std::mem::take(
             &mut *self
                 .instances
                 .write()
                 .unwrap_or_else(PoisonError::into_inner),
         );
-        drop(rest);
+        for (key, component) in rest {
+            let outcome = guarded(move || {
+                drop(component);
+                Ok(())
+            });
+            if let Err(cause) = outcome {
+                errors.push(ReleaseError {
+                    key,
+                    failure: ReleaseFailure::Failed(cause),
+                });
+            }
+        }
     }
 
     /// Releases everything in the reverse order of acquisition. An asynchronous release cannot
@@ -177,7 +189,7 @@ impl LocatorInner {
                 errors.push(ReleaseError { key, failure });
             }
         }
-        self.let_go_of_the_rest();
+        self.let_go_of_the_rest(&mut errors);
         errors
     }
 
@@ -208,7 +220,7 @@ impl LocatorInner {
                 });
             }
         }
-        self.let_go_of_the_rest();
+        self.let_go_of_the_rest(&mut errors);
         errors
     }
 }

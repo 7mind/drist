@@ -174,7 +174,7 @@ drist = { path = "../drist" }
 | Feature | Default | What it adds |
 | --- | --- | --- |
 | `macros` | yes | `#[drist::interface]`, `#[derive(Axis)]`, `#[derive(Component)]` (the crate `drist-macros`, with `syn` and `quote`) |
-| `signals` | yes | `drist::roles::main` handles SIGINT and SIGTERM (the crate `ctrlc`) |
+| `signals` | yes | `drist::roles::main` handles SIGINT, SIGTERM and SIGHUP (the crate `ctrlc`) |
 
 With `default-features = false` the crate has no dependencies; an axis and an interface are then
 implemented by hand (the traits `Axis` and `Interface`).
@@ -917,15 +917,20 @@ cargo run --example roles_shop -- :seed alice:100 bob:200 :orders
 
 ## Development
 
-`nix develop` provides the Rust toolchain. Without Nix, any Rust from 1.85 runs the tests.
+`nix develop` provides the Rust toolchain, `make` and the Python that the mutation tool runs on.
+Without Nix, any Rust from 1.85 runs the tests.
 
 ```sh
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace                     # includes the check of this README
-cargo test --workspace --release -- --ignored   # the scale test of the verifier
+make check      # formatting, lints, the tests (with the check of this README), and the build and tests without default features
+make long       # the scale tests of the verifier
+make msrv       # the tests on Rust 1.85.0, the minimum supported version
+make mutants    # every listed change to the library must fail a test
 cargo run --release --example bench
 ```
+
+`tools/mutants` holds a fixed list of single changes to the library, each of which removes one
+behaviour that the documentation states, and the tool that applies each to a copy of the tree;
+[tools/mutants/README.md](tools/mutants/README.md) says how to read its result.
 
 `tests/readme.rs` checks that every Rust block of this README and of `docs/*.md` is an excerpt of
 a compiled example, and that every quoted output is what the example prints.

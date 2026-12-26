@@ -215,10 +215,11 @@ The combinators are `map`, `map2`, `zip`, `add_dependency` (and its named and ke
 `annotate_arg` and `annotate_type`. A position or a type that the functoid does not have is a
 defect, reported when the module is validated, planned or verified. There is no `flat_map`.
 
-A functoid has no notion of a release: a `Lifecycle` is a value that it returns. A combinator
-that drops a `Lifecycle` without returning it, for example because the other side of a `map2`
-failed, loses its release. `Lifecycle::map` runs the release when its own function panics;
-`AsyncLifecycle::map` cannot.
+A functoid has no notion of a release: a `Lifecycle` is a value that it returns, and it owns its
+release until a locator takes it over. A `Lifecycle` that is dropped before that, for example
+because the other side of a `map2` failed or because the function of `Lifecycle::map` panicked,
+runs its release. An `AsyncLifecycle` cannot: dropped before a locator has it, it loses its
+release.
 
 **Identity.** A function item, and a closure whose captures have no size (one that captures
 nothing, for instance), has a type of size zero and no state. Its identity is that type, so two
