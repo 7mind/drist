@@ -1,4 +1,4 @@
-//! Requirements of plans that no other test held: the place of a step, and which plan reports a
+//! Requirements of plans that no other test held: the place of a step, and which plans report a
 //! binding selected on an open axis.
 
 use drist::{Activation, Axis, DIKey, Injector, Roots, Subcontext, make, make_subcontext, module};
@@ -46,16 +46,18 @@ fn a_step_takes_the_place_of_the_selected_binding() {
 }
 
 #[test]
-fn a_binding_of_a_subcontext_selected_on_an_open_axis_is_reported_by_its_plan() {
+fn a_binding_of_a_subcontext_selected_on_an_open_axis_is_reported_by_its_plan_and_the_one_around_it()
+ {
     let per_run = module![make::<First>().tagged(Mode::Fast).from(|| First)];
     let app = module![make_subcontext::<First>(per_run)];
     let plan = Injector::new()
         .plan(&app, (), Roots::of::<Subcontext<First>>())
         .expect("the module plans");
-    assert!(plan.undetermined().is_empty(), "{plan}");
     let subplan = plan
         .step(&DIKey::of::<Subcontext<First>>())
         .and_then(|step| step.subplan())
         .expect("the step of the subcontext has the plan of a run");
     assert_eq!(subplan.undetermined().len(), 1, "{subplan}");
+    // and by the plan that holds it: completing the activation can change what a run makes
+    assert_eq!(plan.undetermined(), subplan.undetermined(), "{plan}");
 }
