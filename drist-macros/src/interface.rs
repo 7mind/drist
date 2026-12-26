@@ -39,6 +39,8 @@ pub(crate) fn expand(arguments: TokenStream, item: TokenStream) -> Result<TokenS
     let plain = quote!(dyn #trait_path);
     let sync = quote!(dyn #trait_path + #auto);
 
+    // the trait object of a trait that is `'static` has no shorter lifetime to borrow it with
+    let outer = (!is_static(definition)).then_some(&outer);
     let mut out = item.to_token_stream();
     out.extend(interface_impl(
         &generics,
@@ -47,7 +49,7 @@ pub(crate) fn expand(arguments: TokenStream, item: TokenStream) -> Result<TokenS
         &trait_path,
     ));
     if asserts_sync || names_send_and_sync(definition) {
-        out.extend(borrowable_impl(&generics, &outer, &inner, &plain));
+        out.extend(borrowable_impl(&generics, outer, &inner, &plain));
     }
     out.extend(interface_impl(
         &generics,
@@ -55,7 +57,7 @@ pub(crate) fn expand(arguments: TokenStream, item: TokenStream) -> Result<TokenS
         &sync,
         &quote!(#trait_path + #auto),
     ));
-    out.extend(borrowable_impl(&generics, &outer, &inner, &sync));
+    out.extend(borrowable_impl(&generics, outer, &inner, &sync));
     Ok(out)
 }
 
@@ -120,6 +122,29 @@ fn names_send_and_sync(definition: &ItemTrait) -> bool {
     names.iter().any(|name| name == "Send") && names.iter().any(|name| name == "Sync")
 }
 
+/// Whether the supertraits of the trait, or the bounds of `Self` in its where clause, name the
+/// lifetime `'static`.
+fn is_static(definition: &ItemTrait) -> bool {
+    let names_static = |bounds: &Punctuated<TypeParamBound, Token![+]>| {
+        bounds.iter().any(|bound| match bound {
+            TypeParamBound::Lifetime(lifetime) => lifetime.ident == "static",
+            _ => false,
+        })
+    };
+    names_static(&definition.supertraits)
+        || definition
+            .generics
+            .where_clause
+            .iter()
+            .flat_map(|where_clause| &where_clause.predicates)
+            .any(|predicate| match predicate {
+                WherePredicate::Type(predicate) => {
+                    is_self(&predicate.bounded_ty) && names_static(&predicate.bounds)
+                }
+                _ => false,
+            })
+}
+
 fn is_self(ty: &Type) -> bool {
     match ty {
         Type::Path(path) => path.qself.is_none() && path.path.is_ident("Self"),
@@ -168,23 +193,31 @@ fn interface_impl(
     }
 }
 
-/// `Borrowable` for the trait object `object` of any lifetime.
+/// `Borrowable` for the trait object `object`. With `outer`, for the trait object of any
+/// lifetime, which a parameter sees as that of the lifetime `inner` for the time of a call;
+/// without, for the trait object itself, which is then `'static`.
 fn borrowable_impl(
     generics: &Generics,
-    outer: &Lifetime,
+    outer: Option<&Lifetime>,
     inner: &Lifetime,
     object: &TokenStream,
 ) -> TokenStream {
     let mut generics = generics.clone();
-    generics.params.insert(0, parse_quote!(#outer));
+    let (borrowed, at) = match outer {
+        Some(outer) => {
+            generics.params.insert(0, parse_quote!(#outer));
+            (quote!(#object + #outer), quote!(#object + #inner))
+        }
+        None => (object.clone(), object.clone()),
+    };
     let (impl_generics, _, where_clause) = generics.split_for_impl();
     let component = Ident::new("component", Span::mixed_site());
     quote! {
         #[automatically_derived]
         #[allow(clippy::type_repetition_in_bounds)]
-        impl #impl_generics ::drist::Borrowable for #object + #outer #where_clause {
+        impl #impl_generics ::drist::Borrowable for #borrowed #where_clause {
             type Key = #object;
-            type At<#inner> = #object + #inner;
+            type At<#inner> = #at;
             fn shorten<#inner>(#component: &#inner Self::Key) -> &#inner Self::At<#inner> {
                 #component
             }

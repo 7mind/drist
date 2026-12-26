@@ -159,6 +159,63 @@ fn a_constructor_takes_an_interface_borrowed_or_shared() {
     );
 }
 
+/// `'static` among the supertraits.
+#[drist::interface]
+trait Lasting: Send + Sync + 'static {
+    fn value(&self) -> u32;
+}
+
+/// `'static` as a bound of `Self`.
+#[drist::interface]
+trait Enduring: Send + Sync
+where
+    Self: 'static,
+{
+    fn value(&self) -> u32;
+}
+
+impl Lasting for Fixed {
+    fn value(&self) -> u32 {
+        1
+    }
+}
+
+impl Enduring for Fixed {
+    fn value(&self) -> u32 {
+        10
+    }
+}
+
+#[test]
+fn an_interface_whose_trait_is_static_is_borrowed_and_shared() {
+    let module = module![
+        make::<dyn Lasting>().from(|| Fixed),
+        make::<dyn Lasting + Send + Sync>().from(|| Fixed),
+        make::<dyn Enduring>().from(|| Fixed),
+        make::<dyn Enduring + Send + Sync>().from(|| Fixed),
+    ];
+    let sum = drist::Injector::new()
+        .run(
+            &module,
+            (),
+            |lasting: &dyn Lasting,
+             shared: Arc<dyn Lasting>,
+             sync: &(dyn Lasting + Send + Sync),
+             enduring: &dyn Enduring,
+             also_shared: Arc<dyn Enduring>,
+             also_sync: &(dyn Enduring + Send + Sync)| {
+                lasting.value()
+                    + shared.value()
+                    + sync.value()
+                    + enduring.value()
+                    + also_shared.value()
+                    + also_sync.value()
+            },
+        )
+        .expect("a run");
+    assert_eq!(sum, 33);
+}
+
 #[test]
 fn a_generic_interface_is_one_per_type_argument() {
     let number = <dyn Handler<u32> as Interface<Echo>>::upcast(Arc::new(Echo));
