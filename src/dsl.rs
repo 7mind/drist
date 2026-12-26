@@ -12,6 +12,7 @@ use crate::component::{
     Acquired, AcquiredSettled, Component, IntoShared, KeyMarker, Outcome, ReleaseFn, ReleaseHandle,
     erase,
 };
+use crate::factory::FactoryFn;
 use crate::functoid::{Access, FirstParam, Functoid, Identity, IntoFunctoid, Param, ParamInfo};
 use crate::key::DIKey;
 use crate::module::Module;
@@ -221,6 +222,47 @@ impl<K: ?Sized + Send + Sync + 'static> Make<K> {
         let functoid = constructor.into_functoid();
         let defects = functoid.defects.clone();
         self.bound(Provider::of::<K, R, M>(functoid), defects)
+    }
+
+    /// Binds the key, a function type, to a factory: a function that makes a new value on
+    /// every call. This is assisted injection: whoever calls the factory supplies its
+    /// arguments, and everything else the function needs is a dependency of the factory, taken
+    /// from the object graph once, when the factory is made.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use drist::{make, module, Injector};
+    ///
+    /// struct Greeter { greeting: String }
+    /// struct Letter { text: String }
+    ///
+    /// impl Letter {
+    ///     fn new(greeter: &Greeter, recipient: String) -> Letter {
+    ///         Letter { text: format!("{}, {recipient}!", greeter.greeting) }
+    ///     }
+    /// }
+    ///
+    /// type LetterWriter = dyn Fn(String) -> Letter + Send + Sync;
+    ///
+    /// let app = module![
+    ///     make::<Greeter>().from(|| Greeter { greeting: "Hello".to_string() }),
+    ///     make::<LetterWriter>().from_factory(Letter::new),
+    /// ];
+    ///
+    /// let text = Injector::new().run(&app, (), |write: Arc<LetterWriter>| write("Ada".to_string()).text)?;
+    /// assert_eq!(text, "Hello, Ada!");
+    /// # Ok::<(), drist::Error>(())
+    /// ```
+    ///
+    /// The function takes its dependencies first and the arguments of the factory last
+    /// ([`FactoryFn`]). What a factory makes belongs to its caller: the locator neither shares
+    /// nor releases it. A factory whose arguments are borrowed, or that needs more than the
+    /// function type can say, is an ordinary constructor that returns a closure.
+    pub fn from_factory<F, P>(self, constructor: F) -> Bound<K>
+    where
+        F: FactoryFn<K, P>,
+    {
+        self.from(constructor.into_factory())
     }
 
     /// Binds the key to a value that exists already. Every locator receives the same value.

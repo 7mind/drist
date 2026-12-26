@@ -24,6 +24,11 @@ impl<'a> Args<'a> {
         unerase::<K>(self.erased(index))
     }
 
+    /// The components, to keep.
+    pub(crate) fn to_vec(self) -> Vec<Erased> {
+        self.values.to_vec()
+    }
+
     /// The component of the parameter at `index`, without its type.
     pub(crate) fn erased(self, index: usize) -> &'a Erased {
         &self.values[index]
@@ -208,7 +213,7 @@ impl Identity {
     }
 }
 
-type Call<R> = Arc<dyn for<'a> Fn(Args<'a>) -> R + Send + Sync>;
+pub(crate) type Call<R> = Arc<dyn for<'a> Fn(Args<'a>) -> R + Send + Sync>;
 
 /// A computation of an `R` together with the list of components it needs.
 ///
@@ -530,7 +535,8 @@ pub(crate) fn unique_keys(keys: impl IntoIterator<Item = DIKey>) -> Vec<DIKey> {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be called with components",
     note = "a function or closure of up to 16 parameters is expected, each `&T` or `Arc<T>`; annotate the parameter types of a closure",
-    note = "a `&dyn Trait` parameter needs its trait to be marked with #[drist::interface]"
+    note = "a `&dyn Trait` parameter needs its trait to be marked with #[drist::interface]",
+    note = "a trait object behind a type alias (`type Alias = dyn Trait;`) cannot be borrowed as `&Alias`: write `&dyn Trait`, or take `Arc<Alias>`"
 )]
 pub trait Inject<R, P>: Sized {
     #[doc(hidden)]
@@ -552,7 +558,8 @@ pub trait Inject<R, P>: Sized {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a constructor",
     note = "a constructor is a function or a closure of up to 16 parameters, each `&T` or `Arc<T>`, that is `Send + Sync + 'static`; annotate the parameter types of a closure",
-    note = "a `&dyn Trait` parameter needs its trait to be marked with #[drist::interface]; an `async` constructor takes `Arc<T>` parameters only"
+    note = "a `&dyn Trait` parameter needs its trait to be marked with #[drist::interface]; an `async` constructor takes `Arc<T>` parameters only",
+    note = "a trait object behind a type alias (`type Alias = dyn Trait;`) cannot be borrowed as `&Alias`: write `&dyn Trait`, or take `Arc<Alias>`"
 )]
 pub trait IntoFunctoid<R, P>: Sized {
     /// The functoid of the function.

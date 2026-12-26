@@ -12,6 +12,7 @@ pub mod cli;
 mod component;
 mod dsl;
 mod error;
+mod factory;
 mod functoid;
 mod issue;
 mod key;
@@ -41,6 +42,7 @@ pub use error::{
     DefinitionError, DefinitionErrors, Error, LookupError, PanicError, ProvisioningError,
     ProvisioningFailure, ReleaseError, ReleaseErrors, ReleaseFailure, SubcontextError,
 };
+pub use factory::FactoryFn;
 pub use functoid::{
     Access, Borrowable, FirstParam, Functoid, Inject, IntoFunctoid, Param, ParamInfo,
 };
