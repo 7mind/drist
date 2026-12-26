@@ -32,9 +32,11 @@ pub trait Service: Send + Sync + 'static {
     /// Starts the service with the arguments that followed its name on the command line.
     ///
     /// Returns once the service runs; what takes long belongs in a thread. The returned [`Stop`]
-    /// is called when the application stops, in the reverse order of the starts. A worker thread
-    /// can wait on the [`Interrupt`](super::Interrupt) of the launcher, which is requested when
-    /// the application is asked to stop from outside.
+    /// is called when the application stops, in the reverse order of the starts, whatever ends
+    /// it: a request from outside, the [`ShutdownInitiator`](super::ShutdownInitiator), the
+    /// failure of another role or [`RunOptions::exit_immediately`](super::RunOptions::exit_immediately).
+    /// The service ends its threads in it. The [`Interrupt`](super::Interrupt) component only
+    /// tells that a stop was requested from outside; it is not requested in the other cases.
     fn start(&self, args: &EntrypointArgs) -> Result<Stop, BoxError>;
 }
 
@@ -64,7 +66,8 @@ pub trait AsyncTask: Send + Sync + 'static {
 /// by [`App::run_async`](super::App::run_async). An implementation may be an `async fn`.
 pub trait AsyncService: Send + Sync + 'static {
     /// Starts the service and returns once it runs; see [`Service::start`]. What keeps running
-    /// belongs in a task of the runtime of the application or in a thread.
+    /// belongs in a task of the runtime of the application or in a thread, and the returned
+    /// [`AsyncStop`] ends it.
     fn start(
         &self,
         args: &EntrypointArgs,

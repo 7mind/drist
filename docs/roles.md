@@ -186,8 +186,9 @@ Tasks come before services whatever the order on the command line: `:api :migrat
 The interrupt is looked at before construction, before every task, before every start of a
 service and while the launch waits. It does not cut short a constructor, a task, a start or a
 stop that is running. A request through `ShutdownInitiator` ends only the wait: a task that calls
-`initiate` does not keep the next task from running, and the services still start and are then
-stopped at once.
+`initiate` does not keep the next task from running, a service that calls it while it starts does
+not keep the next service from starting, and once all have started they are stopped at once.
+Gore behaves the same.
 
 What happens when something fails:
 
@@ -247,7 +248,8 @@ fn main() {
   SIGINT, SIGTERM or SIGHUP requests the interrupt, and a second ends the process at once with
   status 130. Without the feature no handler is installed and a signal has its default effect.
 - The process exits with status 0, or with status 1 after printing the error to the standard
-  error. A command-line argument that is not valid Unicode is such an error. A constructor that
+  error (also when that cannot be written). A command-line argument that is not valid Unicode is
+  such an error. A constructor that
   panics ends the process as a panic does, after the releases.
 
 `drist::roles::main_async(app)` is the same with `App::run_async`. It returns the
@@ -279,14 +281,15 @@ logging with its own.
 
 The logger is a small one of this library, not a logging crate. A text line is
 `<time> <LEVEL> <message> key=value ...`, with the time in RFC 3339, UTC, with milliseconds, and a
-value in quotes when it is empty or has a space, a quote, an equals sign or a control character;
-control characters in the message and in field names are escaped too, so one call is always one
-line. A JSON line is an object with `time`, `level`, `msg` and the fields.
+value or a field name in quotes when it is empty or has a space, a quote, an equals sign or a
+control character; control characters in the message are escaped as in a quoted value, so one
+call is always one line. A JSON line is an object with `time`, `level`, `msg` and the fields.
 
-A worker thread of a service can sleep with `Interrupt::wait_timeout` and wake when the
-application is asked to stop from outside; `Interrupt::requested()` is the same as a future. The
-interrupt is not requested when a component calls `ShutdownInitiator` or when the launcher stops
-after a failure, so a service's `Stop` must tell its own threads to end, as the example above does.
+What tells a service to stop is its `Stop`: the launcher calls it however the application ends,
+and the service ends its own threads in it, as the example above does with an `Interrupt` of its
+own. The `Interrupt` component only tells that a stop was requested from outside. It is not
+requested when a component calls `ShutdownInitiator`, when the launcher stops after a failure, or
+with `RunOptions::exit_immediately`, so a worker that waits only on it may never end.
 
 ## Bundled roles
 

@@ -67,9 +67,10 @@ pub enum LaunchFailure {
     Declaration(DeclarationError),
     /// The library failed: no plan could be made, a constructor failed, or a release failed.
     Library(Error),
-    /// The launch was asked to stop before anything was constructed.
+    /// The [`Interrupt`](super::Interrupt) was requested before anything was constructed.
     InterruptedBeforeConstruction,
-    /// The launch was asked to stop before a task could run; the task did not run.
+    /// The [`Interrupt`](super::Interrupt) was requested before a task could run; the task did
+    /// not run.
     Interrupted {
         /// The task that did not run.
         role: String,

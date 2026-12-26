@@ -623,9 +623,9 @@ fn disconnect(db: &Database) -> std::io::Result<()> {
 
 A task, which reads its free arguments, and a service, which reads an option of its own. `Output`
 is where roles print; the launcher provides it, writes it to the standard output and keeps its own
-log on the standard error. A real server would run until SIGINT or SIGTERM; this one answers one
-request and then asks the application to stop through the `ShutdownInitiator`, so that the
-example ends by itself:
+log on the standard error. A real server would run until a signal asks it to stop; this one
+answers one request and then asks the application to stop through the `ShutdownInitiator`, so
+that the example ends by itself:
 
 ```rust
 impl Task for Migrate {

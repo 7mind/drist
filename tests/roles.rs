@@ -971,7 +971,8 @@ fn a_component_ends_the_application_through_the_shutdown_initiator() {
         j.expect(&["start s()", "stop s"]);
     }
 
-    // asked for by a task: the services still start, and are stopped at once
+    // asked for by a task: the next task still runs and the services still start; they are
+    // stopped at once
     let j = Journal::new();
     let asking = {
         let j = j.clone();
@@ -987,12 +988,38 @@ fn a_component_ends_the_application_through_the_shutdown_initiator() {
         "test",
         module![
             make_task::<TestTask>(descriptor("t")).from(asking),
+            task_role(&j, "u", &[]),
             service_role(&j, "s", &[]),
         ],
     );
-    let (launch,) = start(&app, &[":s", ":t"], &Interrupt::new());
+    let (launch,) = start(&app, &[":s", ":t", ":u"], &Interrupt::new());
     launch.join().expect("the launch ends").ok();
-    j.expect(&["task t()", "start s()", "stop s"]);
+    j.expect(&["task t()", "task u()", "start s()", "stop s"]);
+
+    // asked for by a service that starts: the next service still starts
+    let j = Journal::new();
+    let asking = {
+        let j = j.clone();
+        move |shutdown: &ShutdownInitiator| {
+            let shutdown = shutdown.clone();
+            TestService::new(&j, "a").starting(move || {
+                shutdown.initiate();
+                Ok(())
+            })
+        }
+    };
+    let app = App::new(
+        "test",
+        module![
+            make_service::<TestService>(descriptor("a"))
+                .named("a")
+                .from(asking),
+            service_role(&j, "b", &[]),
+        ],
+    );
+    let (launch,) = start(&app, &[":a", ":b"], &Interrupt::new());
+    launch.join().expect("the launch ends").ok();
+    j.expect(&["start a()", "start b()", "stop b", "stop a"]);
 
     // with a cause and no services, the cause is the result
     let failing = {

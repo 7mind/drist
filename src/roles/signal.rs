@@ -12,9 +12,13 @@ use crate::latch::{Latch, LatchFuture};
 /// [`App::run`](super::App::run).
 ///
 /// It is a cloneable handle; all clones are the same request. Once requested it stays requested.
-/// The launcher makes it available as a component, so that a worker thread of a service can
-/// sleep with [`Interrupt::wait_timeout`] and wake at once when the application is asked to
-/// stop.
+/// The launcher makes the interrupt of the launch available as a component, which tells that a
+/// stop was requested from outside. It is not requested when the application ends otherwise,
+/// through the [`ShutdownInitiator`], a failure or
+/// [`RunOptions::exit_immediately`](super::RunOptions::exit_immediately), so a service ends its
+/// own threads in its [`Stop`](super::Stop). An `Interrupt::new()` of its own serves for that, as
+/// here: a worker sleeps with [`Interrupt::wait_timeout`] and wakes at once when the stop
+/// requests it.
 ///
 /// ```
 /// use std::time::Duration;
@@ -109,10 +113,19 @@ struct Decision {
 /// Ends the application from the inside. The launcher makes it available as a component.
 ///
 /// It is a cloneable handle; all clones belong to one launch. [`ShutdownInitiator::initiate`]
-/// asks the application to stop as a signal does, and the launch succeeds;
-/// [`ShutdownInitiator::fail`] asks it to stop and makes the cause the error of the launch
+/// asks the application to stop, and the launch succeeds; [`ShutdownInitiator::fail`] asks it to
+/// stop and makes the cause the error of the launch
 /// ([`LaunchFailure::Shutdown`](super::LaunchFailure::Shutdown)). Only the first call counts,
 /// and neither waits for the application to stop.
+///
+/// The request takes effect where the launcher waits for a request to stop: it stops waiting,
+/// stops the services in the reverse order of their start and releases what was acquired. Made
+/// earlier, while components are constructed, while tasks run or while services start, it ends
+/// none of that: the remaining tasks run and the remaining services start, and then the
+/// launcher stops them without waiting. A launch without services ends after its tasks, as it
+/// always does. In this it differs from an [`Interrupt`], which keeps the next task from running
+/// and the next service from starting. Made while the services stop or what was acquired is
+/// released, it changes nothing, but the cause given to `fail` is still reported.
 #[derive(Clone)]
 pub struct ShutdownInitiator {
     state: Arc<ShutdownState>,
@@ -145,14 +158,15 @@ impl ShutdownInitiator {
         self.state.latch.set();
     }
 
-    /// Asks the application to stop: the launcher stops waiting, stops the services and
-    /// releases everything. The launch succeeds unless something else fails.
+    /// Asks the application to stop: where the launcher waits, or as soon as it gets there, it
+    /// stops the services and releases everything; tasks and starts of services that come before
+    /// still run (see [`ShutdownInitiator`]). The launch succeeds unless something else fails.
     pub fn initiate(&self) {
         self.end(None);
     }
 
-    /// Asks the application to stop, as [`ShutdownInitiator::initiate`] does, and makes `cause`
-    /// the error of the launch, listed after its other failures whenever it is called.
+    /// Asks the application to stop, as and when [`ShutdownInitiator::initiate`] does, and makes
+    /// `cause` the error of the launch, listed after its other failures whenever it is called.
     pub fn fail(&self, cause: impl Into<BoxError>) {
         self.end(Some(cause.into()));
     }
