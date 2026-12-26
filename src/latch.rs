@@ -190,3 +190,25 @@ impl Drop for LatchFuture {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Latch;
+
+    #[test]
+    fn a_follower_is_set_when_the_latch_is_set() {
+        let (latch, follower) = (Latch::new(), Latch::new());
+        latch.forward_to(&follower);
+        assert!(!follower.is_set());
+        latch.set();
+        assert!(follower.is_set());
+    }
+
+    #[test]
+    fn a_follower_of_a_latch_that_is_set_is_set_at_once() {
+        let (latch, follower) = (Latch::new(), Latch::new());
+        latch.set();
+        latch.forward_to(&follower);
+        assert!(follower.is_set());
+    }
+}
