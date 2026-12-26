@@ -50,7 +50,9 @@ pub fn all_roles_descriptor() -> Descriptor {
 ///
 /// `:all-tasks` and `:all-roles` hand their own free arguments to every role they run, without
 /// comparing them with what the role declares. A role that the command line names as well runs
-/// twice. The bundled roles are not among the roles they run.
+/// twice. The bundled roles are not among the roles they run. They do not look at the
+/// [`Interrupt`](super::Interrupt) between the roles they run: a request to stop that comes while
+/// they run is seen by the launcher when they are done.
 ///
 /// The bundled roles work in both launches. In [`App::run`](super::App::run), an application
 /// whose tasks or services include asynchronous ones that `:all-tasks` or `:all-roles` would

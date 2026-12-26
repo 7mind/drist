@@ -73,8 +73,9 @@
 //! (`--use`, repeatable) selects a choice on an axis of the application; `-ll level`
 //! (`--log-level-root`) sets the level of the log, one of `trace`, `debug`, `info` (the
 //! default), `warn`, `error`, `critical`; `-lf format` (`--log-format`) sets its format, `text`
-//! (the default) or `json`. An application adds options with [`App::options`], and a role
-//! declares its options and whether it takes free arguments in its descriptor.
+//! (the default) or `json`. Given more than once, `-ll` and `-lf` take their first value and do
+//! not check the others. An application adds options with [`App::options`], and a role declares
+//! its options and whether it takes free arguments in its descriptor.
 //!
 //! A command line is refused, before anything is constructed, when it names a role twice or a
 //! role the application does not have; when it names no role and the application requires
