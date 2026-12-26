@@ -6,7 +6,7 @@
 mod support;
 #[path = "support/executor.rs"]
 mod executor;
-#[path = "support/gore.rs"]
+#[path = "support/gore_provisioning.rs"]
 mod gore;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};

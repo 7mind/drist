@@ -6,7 +6,7 @@
 
 #[macro_use]
 mod support;
-#[path = "support/gore.rs"]
+#[path = "support/gore_provisioning.rs"]
 mod gore;
 
 use std::collections::BTreeMap;
