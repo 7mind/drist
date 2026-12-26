@@ -475,6 +475,8 @@ impl std::error::Error for ChoiceParseError {}
 #[derive(Default)]
 pub(crate) struct AxisSpace {
     pub axes: Vec<AxisInfo>,
+    /// The axes among them whose declarations have mistakes.
+    pub faulty: Vec<AxisInfo>,
     pub defects: Vec<String>,
 }
 
@@ -485,7 +487,11 @@ impl AxisSpace {
             if self.axes.contains(&axis) {
                 continue;
             }
-            self.defects.extend(axis.defects());
+            let defects = axis.defects();
+            if !defects.is_empty() {
+                self.faulty.push(axis);
+            }
+            self.defects.extend(defects);
             if let Some(other) = self.axes.iter().find(|a| a.name == axis.name) {
                 self.defects.push(format!(
                     "two axes are named {:?}: {} and {}",

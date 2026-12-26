@@ -146,6 +146,15 @@ pub struct Make<K: ?Sized> {
     key: KeyMarker<K>,
 }
 
+impl<K: ?Sized> Clone for Make<K> {
+    fn clone(&self) -> Make<K> {
+        Make {
+            draft: self.draft.clone(),
+            key: self.key,
+        }
+    }
+}
+
 /// Starts the binding of the component of type `K`:
 ///
 /// ```
@@ -863,6 +872,30 @@ impl<K: ?Sized + Send + Sync + 'static> Modification<K> {
     /// [`Binding::annotation`] reads back.
     pub fn annotated<A: Any + PartialEq + Send + Sync>(mut self, value: A) -> Modification<K> {
         self.draft.annotations.push(Annotation::new(value));
+        self
+    }
+
+    /// Declares a further dependency: the component of `T` is made before the modification is
+    /// applied and is not passed to it.
+    pub fn add_dependency<T: ?Sized + Send + Sync + 'static>(self) -> Modification<K> {
+        self.add_dependency_key(DIKey::of::<T>())
+    }
+
+    /// Declares a further dependency on a named component; see
+    /// [`Modification::add_dependency`].
+    pub fn add_dependency_named<T: ?Sized + Send + Sync + 'static>(
+        self,
+        name: impl Into<Arc<str>>,
+    ) -> Modification<K> {
+        self.add_dependency_key(DIKey::named::<T>(name))
+    }
+
+    /// Declares a further dependency on the component of a key; see
+    /// [`Modification::add_dependency`].
+    pub fn add_dependency_key(mut self, key: DIKey) -> Modification<K> {
+        if let Some(provider) = &mut self.draft.provider {
+            provider.add_dependency(key);
+        }
         self
     }
 }

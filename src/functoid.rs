@@ -294,6 +294,12 @@ impl<R: 'static> Functoid<R> {
         unique_keys(self.params.iter().map(|p| p.key.clone()))
     }
 
+    /// The mistakes that were made while the functoid was composed, such as a parameter
+    /// position it does not have. A module that holds the functoid reports them.
+    pub fn defects(&self) -> &[String] {
+        &self.defects
+    }
+
     /// What the functoid is made of, for plans and messages: the name of the function.
     pub fn name(&self) -> &str {
         &self.name
@@ -465,12 +471,18 @@ where
     functoid
 }
 
+/// Naming a parameter with nothing is more likely a mistake than a wish for the unnamed key.
+const EMPTY_NAME: &str = "the name of a dependency must not be empty";
+
 pub(crate) fn annotate_arg(
     function: &str,
     params: &mut [ParamInfo],
     index: usize,
     name: Arc<str>,
 ) -> Result<(), String> {
+    if name.is_empty() {
+        return Err(format!("annotate_arg: {EMPTY_NAME}"));
+    }
     let count = params.len();
     match params.get_mut(index) {
         Some(param) if param.access != Access::OrderOnly => {
@@ -493,6 +505,9 @@ pub(crate) fn annotate_type(
     wanted: DIKey,
     name: Arc<str>,
 ) -> Result<(), String> {
+    if name.is_empty() {
+        return Err(format!("annotate_type: {EMPTY_NAME}"));
+    }
     let matching: Vec<usize> = params
         .iter()
         .enumerate()

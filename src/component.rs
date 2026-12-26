@@ -205,11 +205,26 @@ impl<T> Lifecycle<T> {
         self.value
     }
 
-    /// The same resource with another value: the release stays.
+    /// The same resource with another value: the release stays. If the function panics, the
+    /// release runs before the panic continues.
     pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Lifecycle<U> {
+        let mut guard = ReleaseOnUnwind(self.release);
+        let value = f(self.value);
         Lifecycle {
-            value: f(self.value),
-            release: self.release,
+            value,
+            release: guard.0.take(),
+        }
+    }
+}
+
+/// Runs a release when it is dropped: what holds it is unwinding, and nothing else will.
+struct ReleaseOnUnwind(Option<Box<dyn FnOnce() -> Result<(), BoxError> + Send>>);
+
+impl Drop for ReleaseOnUnwind {
+    fn drop(&mut self) {
+        if let Some(release) = self.0.take() {
+            // what the release returns has nowhere to go while a panic is under way
+            let _ = release();
         }
     }
 }
@@ -246,7 +261,8 @@ impl<T> AsyncLifecycle<T> {
         self.value
     }
 
-    /// The same resource with another value: the release stays.
+    /// The same resource with another value: the release stays. If the function panics, the
+    /// release is lost: an asynchronous release cannot run while a panic is under way.
     pub fn map<U>(self, f: impl FnOnce(T) -> U) -> AsyncLifecycle<U> {
         AsyncLifecycle {
             value: f(self.value),

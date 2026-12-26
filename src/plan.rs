@@ -239,23 +239,23 @@ impl Plan {
             "digraph plan {\n  rankdir=LR;\n  node [shape=box, fontname=\"monospace\"];\n",
         );
         for (i, step) in self.data.steps.iter().enumerate() {
-            let mut label = step.key.to_string();
+            // the lines of the label; a line break of the label is the two characters `\n`
+            let mut lines = vec![step.key.to_string()];
             match step.kind {
-                StepKind::Import => label.push_str("\\n(imported)"),
-                StepKind::Local => label.push_str("\\n(local)"),
-                StepKind::Set => label.push_str(&format!("\\n({} elements)", step.elements.len())),
+                StepKind::Import => lines.push("(imported)".to_string()),
+                StepKind::Local => lines.push("(local)".to_string()),
+                StepKind::Set => lines.push(format!("({} elements)", step.elements.len())),
                 StepKind::Make => {
                     if let Some(binding) = &step.binding {
-                        label.push_str(&format!(
-                            "\\n{}",
-                            binding.implementation().unwrap_or("subcontext")
-                        ));
+                        lines.push(binding.implementation().unwrap_or("subcontext").to_string());
                         if !binding.tags().is_empty() {
-                            label.push_str(&format!("\\n{{{}}}", choices_string(binding.tags())));
+                            lines.push(format!("{{{}}}", choices_string(binding.tags())));
                         }
                     }
                 }
             }
+            let label: Vec<String> = lines.iter().map(|line| dot_escaped(line)).collect();
+            let label = label.join("\\n");
             let attributes = if self.data.roots.contains(&step.key) {
                 ", style=bold"
             } else if step.kind == StepKind::Import {
@@ -263,10 +263,7 @@ impl Plan {
             } else {
                 ""
             };
-            out.push_str(&format!(
-                "  n{i} [label=\"{}\"{attributes}];\n",
-                label.replace('"', "\\\"")
-            ));
+            out.push_str(&format!("  n{i} [label=\"{label}\"{attributes}];\n"));
         }
         for (i, step) in self.data.steps.iter().enumerate() {
             for dependency in &step.dependencies {
@@ -278,6 +275,20 @@ impl Plan {
         out.push_str("}\n");
         out
     }
+}
+
+/// A text as it stands inside a quoted string of the Graphviz language.
+fn dot_escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// What a binding does, its condition and where it is defined.
