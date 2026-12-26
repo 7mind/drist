@@ -21,27 +21,48 @@ pub(crate) fn guarded<T>(function: impl FnOnce() -> Result<T, BoxError>) -> Resu
         .unwrap_or_else(|payload| Err(Box::new(PanicError::new(payload))))
 }
 
-/// Awaits a future of a role; a panic, when it is made or polled, is its failure.
+/// Awaits a future of a role; a panic, when it is made, polled or dropped after it completed or
+/// panicked, is its failure.
 async fn awaited<'a, T>(
     make: impl FnOnce() -> RoleFuture<'a, Result<T, BoxError>>,
 ) -> Result<T, BoxError> {
     match catch_unwind(AssertUnwindSafe(make)) {
-        Ok(future) => CatchPanic { future }.await,
+        Ok(future) => {
+            CatchPanic {
+                future: Some(future),
+            }
+            .await
+        }
         Err(payload) => Err(Box::new(PanicError::new(payload))),
     }
 }
 
+/// `None` once the future completed or panicked, and was dropped.
 struct CatchPanic<'a, T> {
-    future: RoleFuture<'a, Result<T, BoxError>>,
+    future: Option<RoleFuture<'a, Result<T, BoxError>>>,
 }
 
 impl<T> Future for CatchPanic<'_, T> {
     type Output = Result<T, BoxError>;
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
-        let future = self.future.as_mut();
-        match catch_unwind(AssertUnwindSafe(|| future.poll(context))) {
+        let slot = &mut self.future;
+        let polled = catch_unwind(AssertUnwindSafe(|| {
+            let future = slot
+                .as_mut()
+                .expect("invariant: a completed future of a role is not polled again");
+            let poll = future.as_mut().poll(context);
+            if poll.is_ready() {
+                *slot = None;
+            }
+            poll
+        }));
+        match polled {
             Ok(poll) => poll,
-            Err(payload) => Poll::Ready(Err(Box::new(PanicError::new(payload)))),
+            Err(payload) => {
+                // the first panic is the failure; one of dropping what panicked adds nothing
+                let _ = catch_unwind(AssertUnwindSafe(|| *slot = None));
+                Poll::Ready(Err(Box::new(PanicError::new(payload))))
+            }
         }
     }
 }

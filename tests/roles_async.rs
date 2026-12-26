@@ -664,3 +664,55 @@ fn a_waker_that_panics_does_not_keep_the_interrupt_from_the_launch() {
     assert!(std::panic::catch_unwind(|| interrupt.request()).is_err());
     assert!(launch.as_mut().poll(&mut idle).is_ready());
 }
+/// A future of a role that panics when it is dropped, after it completed or after it panicked.
+struct Finalizer {
+    panics: bool,
+}
+
+impl Future for Finalizer {
+    type Output = Result<(), BoxError>;
+    fn poll(self: std::pin::Pin<&mut Self>, _: &mut Context<'_>) -> std::task::Poll<Self::Output> {
+        if self.panics {
+            panic!("polled to death");
+        }
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+impl Drop for Finalizer {
+    fn drop(&mut self) {
+        panic!("finalized to death");
+    }
+}
+
+struct FinalizedTask {
+    panics: bool,
+}
+
+impl AsyncTask for FinalizedTask {
+    fn run(&self, _: &EntrypointArgs) -> impl Future<Output = Result<(), BoxError>> + Send {
+        Finalizer {
+            panics: self.panics,
+        }
+    }
+}
+
+#[test]
+fn a_future_of_a_role_that_panics_when_dropped_is_the_failure_of_the_role() {
+    for panics in [false, true] {
+        let app = App::new(
+            "test",
+            module![
+                make_async_task::<FinalizedTask>(descriptor("f"))
+                    .from_value(FinalizedTask { panics })
+            ],
+        );
+        match run_async(&app, &[":f"]).failure() {
+            LaunchFailure::TaskFailed { role, cause } => {
+                assert_eq!(role, "f");
+                assert!(cause.downcast_ref::<PanicError>().is_some(), "{cause}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
