@@ -176,9 +176,10 @@ impl Plan {
     }
 
     /// The bindings that were selected as the only candidates of their keys while one of their
-    /// axes had no choice. A choice on that axis can remove such a binding from the plan; it
-    /// never replaces it by another. A plan without such bindings is the plan of every
-    /// activation that completes this one.
+    /// axes had no choice, in this plan and in the plans of its subcontexts. A choice on that
+    /// axis can remove such a binding from the plan; it never replaces it by another. A plan
+    /// without such bindings is the plan of every activation that completes this one, with the
+    /// same plans of its subcontexts.
     pub fn undetermined(&self) -> &[Binding] {
         &self.data.undetermined
     }

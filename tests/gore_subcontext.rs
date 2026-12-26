@@ -925,3 +925,20 @@ fn the_plan_of_a_run_produced_directly_is_refused_for_its_local_dependency() {
         );
     }
 }
+
+#[test]
+fn the_undetermined_bindings_of_a_run_are_undetermined_bindings_of_the_plan() {
+    let inner = || make::<u32>().from(|| 1u32).tagged(Repo::Prod);
+    let app = module![make_subcontext::<Subcontext<u32>>(module![
+        make_subcontext::<u32>(module![inner()])
+    ])];
+    let roots = Roots::of::<Subcontext<Subcontext<u32>>>();
+    let injector = Injector::new();
+    let open = injector.plan(&app, (), &roots).expect("a plan");
+    let expected: Binding = only(module![inner()]);
+    assert_eq!(open.undetermined(), [expected]);
+    // the completion that removes the binding fails, the one that keeps it is determined
+    assert!(injector.plan(&app, Repo::Dummy, &roots).is_err());
+    let decided = injector.plan(&app, Repo::Prod, &roots).expect("a plan");
+    assert!(decided.undetermined().is_empty());
+}

@@ -583,12 +583,20 @@ impl CompiledModule {
             }
             steps.push(step);
         }
-        let undetermined = solution
+        let mut undetermined: Vec<Binding> = solution
             .undetermined
             .iter()
             .filter(|&&b| self.keys[problem.bindings[b].key].0 == scope)
             .map(|&b| self.bindings[b].clone())
             .collect();
+        // a completion of the activation changes the plan of a run as much as this plan
+        for subplan in steps.iter().filter_map(|step: &Step| step.subplan.as_ref()) {
+            for binding in subplan.undetermined() {
+                if !undetermined.contains(binding) {
+                    undetermined.push(binding.clone());
+                }
+            }
+        }
         Plan::new(activation.clone(), roots.to_vec(), steps, undetermined)
     }
 }

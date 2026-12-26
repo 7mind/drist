@@ -317,7 +317,8 @@ Planning under a partial activation is legitimate, and two facts about it hold. 
   undetermined becomes contradicted, and its key becomes unbound. A weak reference to a target
   that loses its binding no longer contributes a member.
 - So when no selected definition is undetermined, the plan is the plan of every completion.
-  `Plan::undetermined` lists the definitions that were selected while undetermined.
+  `Plan::undetermined` lists the definitions that were selected while undetermined, those of the
+  plans of its subcontexts included.
 
 ```rust
 fn partial_activations() {
