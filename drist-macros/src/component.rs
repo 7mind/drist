@@ -45,7 +45,7 @@ pub(crate) fn expand(item: TokenStream) -> Result<TokenStream> {
             Source::Component(name) => {
                 refuse_reference(&field.ty)?;
                 let index = parameters.len();
-                let parameter = format_ident!("__p{}", index, span = Span::mixed_site());
+                let parameter = format_ident!("__drist_p{}", index, span = Span::mixed_site());
                 let ty = &field.ty;
                 if let Some(name) = name {
                     names.push(quote!((#index, #name)));

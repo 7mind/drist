@@ -181,7 +181,7 @@ fn interface_impl(
         .params
         .push(parse_quote!(#implementation: #bounds + 'static));
     let (impl_generics, _, where_clause) = generics.split_for_impl();
-    let this = Ident::new("this", Span::mixed_site());
+    let this = Ident::new("__drist_this", Span::mixed_site());
     quote! {
         #[automatically_derived]
         #[allow(clippy::type_repetition_in_bounds)]
@@ -211,7 +211,7 @@ fn borrowable_impl(
         None => (object.clone(), object.clone()),
     };
     let (impl_generics, _, where_clause) = generics.split_for_impl();
-    let component = Ident::new("component", Span::mixed_site());
+    let component = Ident::new("__drist_component", Span::mixed_site());
     quote! {
         #[automatically_derived]
         #[allow(clippy::type_repetition_in_bounds)]

@@ -421,3 +421,40 @@ fn a_derived_component_can_be_bound_like_any_constructor() {
         vec![DIKey::of::<Config>(), DIKey::named::<String>("name")]
     );
 }
+
+/// What the macros generate compiles among names that an application may define: types that
+/// shadow primitive types, and constants with the names of the bindings of generated code.
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals)]
+mod shadowing {
+    struct str;
+    struct usize;
+    const this: u8 = 0;
+    const component: u8 = 1;
+    const __p0: u8 = 2;
+
+    #[derive(Clone, Copy, drist::Axis)]
+    pub enum Side {
+        Left,
+        Right,
+    }
+
+    #[drist::interface]
+    pub trait Store: Send + Sync {}
+
+    #[derive(drist::Component)]
+    pub struct Holder(pub u8);
+}
+
+#[test]
+fn the_macros_compile_among_names_that_shadow_theirs() {
+    assert_eq!(shadowing::Side::CHOICES, ["left", "right"]);
+    assert_eq!(shadowing::Side::Right.index(), 1);
+    let holder = drist::Injector::new()
+        .run(
+            &module![make::<u8>().from_value(3u8), make::<shadowing::Holder>()],
+            (),
+            |holder: &shadowing::Holder| holder.0,
+        )
+        .expect("a run");
+    assert_eq!(holder, 3);
+}

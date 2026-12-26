@@ -82,9 +82,9 @@ pub(crate) fn expand(item: TokenStream) -> Result<TokenStream> {
         #[automatically_derived]
         #[allow(deprecated)]
         impl ::drist::Axis for #ident {
-            const NAME: &'static str = #name;
-            const CHOICES: &'static [&'static str] = &[#(#choices),*];
-            fn index(self) -> usize {
+            const NAME: &'static ::core::primitive::str = #name;
+            const CHOICES: &'static [&'static ::core::primitive::str] = &[#(#choices),*];
+            fn index(self) -> ::core::primitive::usize {
                 match self {
                     #(#arms,)*
                 }
