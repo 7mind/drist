@@ -1,0 +1,13 @@
+[package]
+name = "drist-macros"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The macros of drist: #[interface], #[derive(Axis)] and #[derive(Component)]"
+
+[lib]
+proc-macro = true
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"

@@ -27,8 +27,13 @@ dependencies = [
 name = "drist"
 version = "0.1.0"
 dependencies = [
+ "drist-macros",
  "flate2",
 ]
+
+[[package]]
+name = "drist-macros"
+version = "0.1.0"
 
 [[package]]
 name = "flate2"

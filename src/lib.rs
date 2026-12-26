@@ -6,6 +6,9 @@
 // the planner and the provisioner, which use the rest of the definition layer, are not written yet
 #![allow(dead_code)]
 
+// lets the code that the macros generate, which names `::drist`, work inside this crate too
+extern crate self as drist;
+
 mod axis;
 mod binding;
 pub mod cli;
@@ -37,6 +40,9 @@ pub use key::DIKey;
 pub use module::Module;
 pub use set::Set;
 pub use subcontext::Subcontext;
+
+#[cfg(feature = "macros")]
+pub use drist_macros::{Axis, Component, interface};
 
 #[doc(hidden)]
 pub mod __private {
