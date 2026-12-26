@@ -9,8 +9,8 @@
 //! ```
 
 use std::fs::OpenOptions;
-use std::io::{BufRead, BufReader, ErrorKind, Write};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -151,6 +151,28 @@ struct Api {
 
 /// How long the server sleeps when no connection is waiting.
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// The longest request head the server reads.
+const MAX_REQUEST_HEAD: u64 = 8 * 1024;
+/// How long the server waits for a request head.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Reads the head of a request, to the empty line. The server answers every request alike, but
+/// it reads it first: closing a connection with unread bytes makes the system reset it, and the
+/// client loses the answer.
+fn read_request_head(stream: &TcpStream) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(REQUEST_TIMEOUT))?;
+    let mut head = BufReader::new(stream.take(MAX_REQUEST_HEAD));
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if head.read_until(b'\n', &mut line)? == 0 {
+            return Err(ErrorKind::UnexpectedEof.into());
+        }
+        if line == b"\r\n" || line == b"\n" {
+            return Ok(());
+        }
+    }
+}
 
 impl Service for Api {
     fn start(&self, args: &EntrypointArgs) -> Result<Stop, BoxError> {
@@ -168,6 +190,10 @@ impl Service for Api {
             while !stopping.is_requested() {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        if let Err(error) = read_request_head(&stream) {
+                            log.warn("the API cannot read a request", &[("error", &error)]);
+                            continue;
+                        }
                         served += 1;
                         let body = orders.list().map(|o| o.join("\n")).unwrap_or_default();
                         let _ = write!(
