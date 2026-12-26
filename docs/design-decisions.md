@@ -254,8 +254,9 @@ which needs an instance before anything is planned.
 `make_async_service` each require their trait, so the compiler checks the kind and whether the
 role is awaited. Every declaration of one role, bound under several conditions, must agree in its
 descriptor, its kind and whether it is asynchronous; declarations that disagree are a mistake that
-every launch and `App::check` report. So whether a launch must be awaited does not depend on the
-activation. Gore takes the descriptor and kind of the first declaration.
+every launch and `App::check` report. So whether a role is asynchronous does not depend on the
+activation; whether its plan has asynchronous constructors or releases still can. Gore takes the
+descriptor and kind of the first declaration.
 
 **A service returns its stop.** `start` returns when the service runs, with a `Stop`
 (`AsyncStop`) that stops it. The launcher therefore knows when a service has started, can start

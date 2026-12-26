@@ -232,7 +232,8 @@ pub(crate) fn discover(module: &Module) -> Discovery {
             Some(role) => {
                 let differences = differences(role, tag);
                 if !differences.is_empty() {
-                    // the runner and the need for run_async must not depend on the activation
+                    // the runner, and whether the role is asynchronous, must not depend on the
+                    // activation
                     errors.push(DeclarationError::RoleDeclarationsDisagree {
                         role: id,
                         key: role.key.clone(),

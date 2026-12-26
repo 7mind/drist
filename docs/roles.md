@@ -85,8 +85,10 @@ its module; nothing is registered elsewhere.
 - A role may be bound under several conditions, like any component. It is then one role, and the
   activation decides which binding makes it. Every declaration of the role must agree in its
   descriptor, its kind and whether it is asynchronous; declarations that disagree are a mistake
-  that every launch and `App::check` report, like a name clash. So whether an application needs
-  `run_async` does not depend on the activation.
+  that every launch and `App::check` report, like a name clash. So whether a role is
+  asynchronous does not depend on the activation. Whether its plan has asynchronous steps can:
+  the components that one activation selects may have asynchronous constructors or releases where
+  those of another have none, and only then does a launch need `run_async`.
 - A binding that overrides the binding of a role with `overridden_by` replaces it as a whole. If
   the new binding is not declared with `make_task` or one of its siblings, the component is no
   longer a role.

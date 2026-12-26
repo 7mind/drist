@@ -409,8 +409,10 @@ fn role<T: Send + Sync + 'static>(tag: RoleTag) -> Make<T> {
 /// declarations that disagree are refused by every launch and by
 /// [`App::check`](super::App::check)
 /// ([`DeclarationError::RoleDeclarationsDisagree`](super::DeclarationError::RoleDeclarationsDisagree)).
-/// So whether a launch needs [`App::run_async`](super::App::run_async) does not depend on the
-/// activation.
+/// So whether a role is asynchronous does not depend on the activation. Whether its plan has
+/// asynchronous steps can: the components that one activation selects may have asynchronous
+/// constructors or releases where those of another have none, and then only under that
+/// activation a launch needs [`App::run_async`](super::App::run_async).
 ///
 /// The binding is defined where `make_task` is called.
 #[track_caller]

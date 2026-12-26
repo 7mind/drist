@@ -931,3 +931,34 @@ fn a_waker_that_panics_does_not_keep_the_other_wakers_from_being_woken() {
         );
     }
 }
+
+#[test]
+fn whether_the_plan_of_a_role_must_be_awaited_can_depend_on_the_activation() {
+    // the role is synchronous under both choices; its constructor is asynchronous under one
+    let j = Journal::new();
+    let (dummy, prod) = (j.clone(), j.clone());
+    let app = App::new(
+        "test",
+        module![
+            drist::roles::make_task::<TestTask>(descriptor("t"))
+                .tagged(Repo::Dummy)
+                .from(move || TestTask::new(&dummy, "dummy")),
+            drist::roles::make_task::<TestTask>(descriptor("t"))
+                .tagged(Repo::Prod)
+                .from(move || {
+                    let prod = prod.clone();
+                    async move { TestTask::new(&prod, "prod") }
+                }),
+        ],
+    );
+    run(&app, &["-u", "repo:dummy", ":t"]).ok();
+    match run(&app, &["-u", "repo:prod", ":t"]).failure() {
+        LaunchFailure::NeedsAsync { roles, keys } => {
+            assert!(roles.is_empty(), "{roles:?}");
+            assert_eq!(keys, &[DIKey::of::<TestTask>()]);
+        }
+        other => panic!("{other:?}"),
+    }
+    run_async(&app, &["-u", "repo:prod", ":t"]).ok();
+    j.expect(&["task dummy()", "task prod()"]);
+}
