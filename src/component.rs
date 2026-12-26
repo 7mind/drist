@@ -1,0 +1,521 @@
+//! Components: how they are kept, what a constructor may return, and how a resource is
+//! released.
+
+use std::any::Any;
+use std::future::Future;
+use std::marker::PhantomData;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use crate::functoid::Functoid;
+
+/// The error of a constructor, a release function or a role: any error that can cross threads.
+pub type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
+
+/// A future that can be sent to another thread.
+pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
+
+/// A component without its type: an `Arc<K>` for the type `K` of its key.
+pub(crate) type Erased = Arc<dyn Any + Send + Sync>;
+
+pub(crate) fn erase<K: ?Sized + Send + Sync + 'static>(component: Arc<K>) -> Erased {
+    Arc::new(component)
+}
+
+/// The component as the type of its key. The planner selects bindings by key and a binding
+/// produces the type of its key, so a mismatch is a defect of the library.
+pub(crate) fn unerase<K: ?Sized + Send + Sync + 'static>(component: &Erased) -> &Arc<K> {
+    component.downcast_ref::<Arc<K>>().unwrap_or_else(|| {
+        panic!(
+            "drist: internal error: a component is not the {} its key says",
+            std::any::type_name::<K>()
+        )
+    })
+}
+
+/// Says that the implementation `I` can serve as the trait object `Self`.
+///
+/// Stable Rust has no way to say "implements" generically, so a trait that is used as a key
+/// declares it once, with [`#[drist::interface]`](macro@crate::interface):
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// #[drist::interface]
+/// trait Repository: Send + Sync {
+///     fn describe(&self) -> String;
+/// }
+///
+/// struct InMemory;
+/// impl Repository for InMemory {
+///     fn describe(&self) -> String { "memory".to_string() }
+/// }
+///
+/// // any implementation can now be bound to the key `dyn Repository`
+/// let module = drist::module![drist::make::<dyn Repository>().from(|| InMemory)];
+/// # let _ = module;
+/// ```
+///
+/// A trait that cannot be marked, such as a trait of another crate, needs no declaration when
+/// the constructor itself returns `Arc<dyn Trait>` or `Box<dyn Trait>`.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not declared as an interface of `{I}`",
+    note = "mark the trait with #[drist::interface], or return `Arc<{Self}>` or `Box<{Self}>` from the constructor"
+)]
+pub trait Interface<I: ?Sized> {
+    /// The implementation as the trait object: the same object, not a copy.
+    fn upcast(this: Arc<I>) -> Arc<Self>;
+}
+
+/// The ways in which the library tells apart what a constructor returns. They are named in
+/// error messages of the compiler and are not used otherwise.
+#[doc(hidden)]
+pub mod markers {
+    use std::marker::PhantomData;
+
+    pub struct Direct;
+    pub struct Upcast<I: ?Sized>(PhantomData<fn() -> PhantomData<I>>);
+    pub struct UpcastArc<I: ?Sized>(PhantomData<fn() -> PhantomData<I>>);
+    pub struct UpcastBox<I: ?Sized>(PhantomData<fn() -> PhantomData<I>>);
+    pub struct Plain<M>(PhantomData<M>);
+    pub struct Managed<M>(PhantomData<M>);
+    pub struct ManagedAsync<M>(PhantomData<M>);
+    pub struct Fallible<M>(PhantomData<M>);
+    pub struct Awaited<M>(PhantomData<M>);
+    pub struct IsFunctoid;
+    pub struct ByRef;
+    pub struct ByArc;
+    pub struct Blocking<M>(PhantomData<M>);
+    pub struct Awaiting<M>(PhantomData<M>);
+}
+use markers::*;
+
+/// A value that can become the component of the key `K` without a failure and without waiting:
+/// a `K`, an `Arc<K>`, a `Box<K>`, or an implementation of the trait `K` that is marked with
+/// [`#[drist::interface]`](macro@crate::interface), also inside an `Arc` or a `Box`.
+///
+/// It is implemented by the library; the parameter `M` only tells the implementations apart.
+#[diagnostic::on_unimplemented(
+    message = "a `{Self}` cannot serve as the component `{K}`",
+    note = "it may be a `{K}`, an `Arc<{K}>`, a `Box<{K}>`, or an implementation of a trait marked with #[drist::interface]"
+)]
+pub trait IntoShared<K: ?Sized, M>: Sized {
+    /// The component.
+    #[doc(hidden)]
+    fn into_shared(self) -> Arc<K>;
+}
+
+impl<K: ?Sized, R: Into<Arc<K>>> IntoShared<K, Direct> for R {
+    fn into_shared(self) -> Arc<K> {
+        self.into()
+    }
+}
+
+impl<K: ?Sized + Interface<I>, I> IntoShared<K, Upcast<I>> for I {
+    fn into_shared(self) -> Arc<K> {
+        K::upcast(Arc::new(self))
+    }
+}
+
+impl<K: ?Sized + Interface<I>, I: ?Sized> IntoShared<K, UpcastArc<I>> for Arc<I> {
+    fn into_shared(self) -> Arc<K> {
+        K::upcast(self)
+    }
+}
+
+impl<K: ?Sized + Interface<I>, I: ?Sized> IntoShared<K, UpcastBox<I>> for Box<I> {
+    fn into_shared(self) -> Arc<K> {
+        K::upcast(Arc::from(self))
+    }
+}
+
+/// What releases a resource when the locator that holds it is closed.
+pub(crate) enum Release {
+    Sync(Box<dyn FnOnce() -> Result<(), BoxError> + Send>),
+    Async(Box<dyn FnOnce() -> BoxFuture<Result<(), BoxError>> + Send>),
+}
+
+impl Release {
+    pub(crate) fn is_async(&self) -> bool {
+        matches!(self, Release::Async(_))
+    }
+}
+
+/// What a release function may return: nothing, or a `Result` whose error fails the release.
+pub trait ReleaseResult: 'static {
+    #[doc(hidden)]
+    fn into_result(self) -> Result<(), BoxError>;
+}
+
+impl ReleaseResult for () {
+    fn into_result(self) -> Result<(), BoxError> {
+        Ok(())
+    }
+}
+
+impl<E: Into<BoxError> + 'static> ReleaseResult for Result<(), E> {
+    fn into_result(self) -> Result<(), BoxError> {
+        self.map_err(Into::into)
+    }
+}
+
+/// A value together with what releases it.
+///
+/// A constructor returns a `Lifecycle` when what it makes must be released explicitly and the
+/// destructor of the value does not do it: a registration elsewhere, a flush, a worker to join.
+/// The release runs once, when the locator that holds the component is closed or dropped, after
+/// everything that depends on the component was released.
+///
+/// ```
+/// use drist::Lifecycle;
+///
+/// struct Connection { dsn: String }
+///
+/// fn connect() -> Lifecycle<Connection> {
+///     println!("connect");
+///     Lifecycle::new(Connection { dsn: "db".to_string() }, || println!("disconnect"))
+/// }
+/// # let _ = connect().into_value().dsn;
+/// ```
+///
+/// For a release function that takes the component, [`Make::from_resource`](crate::Make::from_resource)
+/// is shorter. A release that must be awaited makes an [`AsyncLifecycle`].
+pub struct Lifecycle<T> {
+    value: T,
+    release: Option<Box<dyn FnOnce() -> Result<(), BoxError> + Send>>,
+}
+
+impl<T> Lifecycle<T> {
+    /// The value, and the function that releases it. The function returns nothing or a
+    /// `Result`.
+    pub fn new<R: ReleaseResult>(
+        value: T,
+        release: impl FnOnce() -> R + Send + 'static,
+    ) -> Lifecycle<T> {
+        Lifecycle {
+            value,
+            release: Some(Box::new(move || release().into_result())),
+        }
+    }
+
+    /// A value with nothing to release.
+    pub fn pure(value: T) -> Lifecycle<T> {
+        Lifecycle {
+            value,
+            release: None,
+        }
+    }
+
+    /// The value, without its release: the caller takes over what the release would have done.
+    pub fn into_value(self) -> T {
+        self.value
+    }
+
+    /// The same resource with another value: the release stays.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Lifecycle<U> {
+        Lifecycle {
+            value: f(self.value),
+            release: self.release,
+        }
+    }
+}
+
+/// A value together with an asynchronous function that releases it; see [`Lifecycle`].
+///
+/// A component that is bound to an `AsyncLifecycle` makes its plan asynchronous: it is produced
+/// with [`Injector::produce_async`](crate::Injector::produce_async) and its locator is closed
+/// with [`Locator::close_async`](crate::Locator::close_async).
+pub struct AsyncLifecycle<T> {
+    value: T,
+    release: Box<dyn FnOnce() -> BoxFuture<Result<(), BoxError>> + Send>,
+}
+
+impl<T> AsyncLifecycle<T> {
+    /// The value, and the function whose future releases it. The future yields nothing or a
+    /// `Result`.
+    pub fn new<Fut, R>(
+        value: T,
+        release: impl FnOnce() -> Fut + Send + 'static,
+    ) -> AsyncLifecycle<T>
+    where
+        Fut: Future<Output = R> + Send + 'static,
+        R: ReleaseResult,
+    {
+        AsyncLifecycle {
+            value,
+            release: Box::new(move || Box::pin(async move { release().await.into_result() })),
+        }
+    }
+
+    /// The value, without its release: the caller takes over what the release would have done.
+    pub fn into_value(self) -> T {
+        self.value
+    }
+
+    /// The same resource with another value: the release stays.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> AsyncLifecycle<U> {
+        AsyncLifecycle {
+            value: f(self.value),
+            release: self.release,
+        }
+    }
+}
+
+/// A component as a constructor made it, with what releases it.
+#[doc(hidden)]
+pub struct Made<K: ?Sized> {
+    pub(crate) value: Arc<K>,
+    pub(crate) release: Option<Release>,
+}
+
+/// What became of the result of a constructor: a component, a failure, or a future of either.
+#[doc(hidden)]
+pub enum Settled<K: ?Sized> {
+    Ready(Result<Made<K>, BoxError>),
+    Pending(BoxFuture<Result<Made<K>, BoxError>>),
+}
+
+/// What a constructor of the component `K` may return:
+///
+/// | The constructor returns | The component |
+/// | --- | --- |
+/// | what [`IntoShared`] describes: `K`, `Arc<K>`, `Box<K>`, an implementation of the marked trait `K` | that value |
+/// | [`Lifecycle<X>`], [`AsyncLifecycle<X>`] | the value, with its release |
+/// | `Result<X, E>` | the value; an error fails provisioning |
+/// | a future of any of these | the value, awaited; the binding is asynchronous |
+///
+/// It is implemented by the library; the parameter `M` only tells the implementations apart.
+#[diagnostic::on_unimplemented(
+    message = "a constructor that returns `{Self}` cannot make the component `{K}`",
+    note = "it may return `{K}`, `Arc<{K}>`, `Box<{K}>`, an implementation of a trait marked with #[drist::interface], a `Lifecycle`, a `Result` of one of these, or a future of one of these"
+)]
+pub trait Outcome<K: ?Sized + Send + Sync + 'static, M>: Sized {
+    /// Whether making or releasing the component needs to be awaited.
+    #[doc(hidden)]
+    const ASYNC: bool;
+    #[doc(hidden)]
+    fn settle(self) -> Settled<K>;
+}
+
+impl<K: ?Sized + Send + Sync + 'static, R: IntoShared<K, M>, M> Outcome<K, Plain<M>> for R {
+    const ASYNC: bool = false;
+    fn settle(self) -> Settled<K> {
+        Settled::Ready(Ok(Made {
+            value: self.into_shared(),
+            release: None,
+        }))
+    }
+}
+
+impl<K: ?Sized + Send + Sync + 'static, X: IntoShared<K, M>, M> Outcome<K, Managed<M>>
+    for Lifecycle<X>
+{
+    const ASYNC: bool = false;
+    fn settle(self) -> Settled<K> {
+        Settled::Ready(Ok(Made {
+            value: self.value.into_shared(),
+            release: self.release.map(Release::Sync),
+        }))
+    }
+}
+
+impl<K: ?Sized + Send + Sync + 'static, X: IntoShared<K, M>, M> Outcome<K, ManagedAsync<M>>
+    for AsyncLifecycle<X>
+{
+    const ASYNC: bool = true;
+    fn settle(self) -> Settled<K> {
+        Settled::Ready(Ok(Made {
+            value: self.value.into_shared(),
+            release: Some(Release::Async(self.release)),
+        }))
+    }
+}
+
+impl<K: ?Sized + Send + Sync + 'static, X: Outcome<K, M>, E: Into<BoxError>, M>
+    Outcome<K, Fallible<M>> for Result<X, E>
+{
+    const ASYNC: bool = X::ASYNC;
+    fn settle(self) -> Settled<K> {
+        match self {
+            Ok(value) => value.settle(),
+            Err(error) => Settled::Ready(Err(error.into())),
+        }
+    }
+}
+
+impl<K: ?Sized + Send + Sync + 'static, Fut, M> Outcome<K, Awaited<M>> for Fut
+where
+    Fut: Future + Send + 'static,
+    Fut::Output: Outcome<K, M>,
+{
+    const ASYNC: bool = true;
+    fn settle(self) -> Settled<K> {
+        Settled::Pending(Box::pin(async move {
+            match Outcome::<K, M>::settle(self.await) {
+                Settled::Ready(made) => made,
+                Settled::Pending(inner) => inner.await,
+            }
+        }))
+    }
+}
+
+/// What the acquiring function of [`Make::from_resource`](crate::Make::from_resource) returns: the
+/// value `I`, a `Result` of it, or a future of either.
+///
+/// It is implemented by the library; the parameter `M` only tells the implementations apart.
+#[diagnostic::on_unimplemented(
+    message = "a function that returns `{Self}` does not acquire a `{I}`",
+    note = "it returns the value that the release function receives, a `Result` of it, or a future of either"
+)]
+pub trait Acquired<I, M>: Sized {
+    #[doc(hidden)]
+    const ASYNC: bool;
+    #[doc(hidden)]
+    fn acquired(self) -> AcquiredSettled<I>;
+}
+
+#[doc(hidden)]
+pub enum AcquiredSettled<I> {
+    Ready(Result<I, BoxError>),
+    Pending(BoxFuture<Result<I, BoxError>>),
+}
+
+impl<I> Acquired<I, Direct> for I {
+    const ASYNC: bool = false;
+    fn acquired(self) -> AcquiredSettled<I> {
+        AcquiredSettled::Ready(Ok(self))
+    }
+}
+
+impl<I, E: Into<BoxError>> Acquired<I, Fallible<Direct>> for Result<I, E> {
+    const ASYNC: bool = false;
+    fn acquired(self) -> AcquiredSettled<I> {
+        AcquiredSettled::Ready(self.map_err(Into::into))
+    }
+}
+
+impl<I: Send + 'static, Fut, M> Acquired<I, Awaited<M>> for Fut
+where
+    Fut: Future + Send + 'static,
+    Fut::Output: Acquired<I, M>,
+{
+    const ASYNC: bool = true;
+    fn acquired(self) -> AcquiredSettled<I> {
+        AcquiredSettled::Pending(Box::pin(async move {
+            match self.await.acquired() {
+                AcquiredSettled::Ready(value) => value,
+                AcquiredSettled::Pending(inner) => inner.await,
+            }
+        }))
+    }
+}
+
+/// The release function of [`Make::from_resource`](crate::Make::from_resource): it receives what
+/// was acquired, as `&I` or as `Arc<I>`, and returns nothing, a `Result`, or (taking `Arc<I>`)
+/// a future of either.
+///
+/// It is implemented by the library; the parameter `M` only tells the implementations apart.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a release function for `{I}`",
+    note = "a release function is `Fn(&{I})` or `Fn(Arc<{I}>)`, returning `()` or a `Result<(), E>`; an asynchronous one is `Fn(Arc<{I}>)` returning a future of these"
+)]
+pub trait ReleaseFn<I, M>: Send + Sync + 'static {
+    #[doc(hidden)]
+    const ASYNC: bool;
+    #[doc(hidden)]
+    fn bind(this: Arc<Self>, value: Arc<I>) -> ReleaseHandle;
+}
+
+/// A release that is ready to run.
+#[doc(hidden)]
+pub struct ReleaseHandle(pub(crate) Release);
+
+impl<I, F, R> ReleaseFn<I, ByRef> for F
+where
+    I: Send + Sync + 'static,
+    F: Fn(&I) -> R + Send + Sync + 'static,
+    R: ReleaseResult,
+{
+    const ASYNC: bool = false;
+    fn bind(this: Arc<F>, value: Arc<I>) -> ReleaseHandle {
+        ReleaseHandle(Release::Sync(Box::new(move || this(&value).into_result())))
+    }
+}
+
+impl<I, F, R> ReleaseFn<I, Blocking<ByArc>> for F
+where
+    I: Send + Sync + 'static,
+    F: Fn(Arc<I>) -> R + Send + Sync + 'static,
+    R: ReleaseResult,
+{
+    const ASYNC: bool = false;
+    fn bind(this: Arc<F>, value: Arc<I>) -> ReleaseHandle {
+        ReleaseHandle(Release::Sync(Box::new(move || this(value).into_result())))
+    }
+}
+
+impl<I, F, Fut, R> ReleaseFn<I, Awaiting<ByArc>> for F
+where
+    I: Send + Sync + 'static,
+    F: Fn(Arc<I>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = R> + Send + 'static,
+    R: ReleaseResult,
+{
+    const ASYNC: bool = true;
+    fn bind(this: Arc<F>, value: Arc<I>) -> ReleaseHandle {
+        ReleaseHandle(Release::Async(Box::new(move || {
+            Box::pin(async move { this(value).await.into_result() })
+        })))
+    }
+}
+
+/// A type that the library can construct by itself: a struct whose fields are its dependencies.
+///
+/// Derive it, and the type is bound without naming a constructor:
+///
+/// ```
+/// use std::sync::Arc;
+/// use drist::{make, module, Component};
+///
+/// #[derive(Clone)]
+/// struct Config { url: String }
+///
+/// #[derive(Component)]
+/// struct Service {
+///     config: Arc<Config>,          // a shared handle to the component Config
+///     #[id("greeting")]
+///     greeting: String,             // a clone of the component String named "greeting"
+/// }
+///
+/// let app = module![
+///     make::<Config>().from_value(Config { url: "db".to_string() }),
+///     make::<String>().named("greeting").from_value("hello".to_string()),
+///     make::<Service>(),
+/// ];
+/// # let _ = app;
+/// ```
+///
+/// A field of type `Arc<T>` receives the component of `T`; a field of any other type `T`
+/// receives a clone of the component of `T`. `#[id("name")]` asks for a named component, and
+/// `#[default]` fills a field with `Default::default()` instead of a component.
+pub trait Component: Sized + Send + Sync + 'static {
+    /// The functoid that makes the value from its dependencies.
+    fn constructor() -> Functoid<Self>;
+}
+
+/// The type of a key that is not `Sized`, for places that need a `Sized` marker.
+pub(crate) struct KeyMarker<K: ?Sized>(PhantomData<fn() -> PhantomData<K>>);
+
+impl<K: ?Sized> KeyMarker<K> {
+    pub(crate) fn new() -> KeyMarker<K> {
+        KeyMarker(PhantomData)
+    }
+}
+
+impl<K: ?Sized> Clone for KeyMarker<K> {
+    fn clone(&self) -> KeyMarker<K> {
+        *self
+    }
+}
+
+impl<K: ?Sized> Copy for KeyMarker<K> {}
