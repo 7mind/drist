@@ -526,7 +526,7 @@ let for_test = app.overridden_by(module![make::<dyn Repository>().from(|| FakeRe
 ```
 
 An override replaces every binding of the key, whatever its tags. Elements of sets and
-modifications accumulate.
+modifications accumulate. A set overridden by a single binding is a definition error.
 
 A module holds a definition once. A function without captured state and a closure that captures
 nothing are the same implementation wherever the module is built, so a function that returns a

@@ -106,19 +106,26 @@ impl Module {
     /// Replacement is by key: when `over` makes a key or declares it as a set, every such
     /// binding of the receiver for that key is dropped, with all its tagged variants. Set
     /// elements and modifications are not replaced: those of `over` are added after those of
-    /// the receiver.
+    /// the receiver. The declaration of a set is replaced only by a declaration: a key that
+    /// `over` binds as a single component keeps it, and is then a key bound both as a set and
+    /// as a single component, which [`Module::validate`] reports.
     #[must_use = "a module is a value: `overridden_by` returns the new module"]
     pub fn overridden_by(&self, over: impl Into<Module>) -> Module {
         let over = over.into();
-        let replaces = |kind: BindingKind| matches!(kind, BindingKind::Make | BindingKind::Set);
+        let replaces = |binding: &Binding, by: &Binding| match binding.kind() {
+            BindingKind::Make => matches!(by.kind(), BindingKind::Make | BindingKind::Set),
+            BindingKind::Set => by.kind() == BindingKind::Set,
+            _ => false,
+        };
         let mut out = ModuleData::default();
         for binding in self.bindings() {
             // A faulty definition is never dropped: its mistake must be reported. A definition
             // that `over` has too stays where it is, so that overriding twice changes nothing.
-            let replaced = replaces(binding.kind())
-                && binding.defects().is_empty()
+            let replaced = binding.defects().is_empty()
                 && !over.data.contains(binding)
-                && over.bindings_of(binding.key()).any(|b| replaces(b.kind()));
+                && over
+                    .bindings_of(binding.key())
+                    .any(|by| replaces(binding, by));
             if !replaced {
                 out.push(binding.clone());
             }

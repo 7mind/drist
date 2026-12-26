@@ -102,8 +102,8 @@ that a role has the position of its declaration in the application.
    that the function does not have, is kept in the binding as a defect.
 2. `module![...]` appends the bindings of its parts in order and skips a binding that is equal
    to one it holds already (see [Functoids](#functoids) for equality). `overridden_by` drops
-   the bindings that make a key, or declare it as a set, when the other module does that for
-   the key, and appends the other module.
+   the bindings that make a key when the other module makes it or declares it as a set, and the
+   declarations of a set when the other module declares it too, and appends the other module.
 3. Planning first collects the defects of the bindings, the keys that are bound both as a set
    and as a single component, the modifications of sets and the axes declared wrongly, with
    the defects of the activation. Any of them is an `Error::Definition`, and nothing is

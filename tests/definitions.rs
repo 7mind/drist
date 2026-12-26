@@ -443,6 +443,22 @@ fn an_override_replaces_by_key_and_adds_elements_and_modifications() {
 }
 
 #[test]
+fn an_override_of_a_set_by_a_single_binding_is_a_definition_error() {
+    let single = module![make::<Set<String>>().from(Set::<String>::default)];
+    for set in [
+        module![many::<String>()],
+        module![many::<String>().add_value("a".to_string())],
+    ] {
+        let errors = set
+            .overridden_by(&single)
+            .validate()
+            .expect_err("a set and a single component of one key");
+        assert_eq!(errors.0.len(), 1, "{errors}");
+        assert_eq!(errors.0[0].key, Some(DIKey::of::<Set<String>>()));
+    }
+}
+
+#[test]
 fn a_faulty_definition_is_reported_and_never_dropped() {
     let faulty = module![make::<Service>().from(Service::new).annotate_arg(3, "nope")];
     let errors = faulty.validate().expect_err("the position does not exist");

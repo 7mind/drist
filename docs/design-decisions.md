@@ -45,8 +45,8 @@ another type are compile errors, with messages of the library
 definition and returned by `Module::validate`, by planning and by verification: a parameter
 position or type that a functoid does not have, an empty dependency name, two choices of one axis
 on a binding, a key bound both as a set and as a single component, a modification of a set, an
-override of a set by a single binding (which leaves the elements behind), and an axis that is
-declared wrongly. Rejected, as in Gore: panicking where the definition is written, and a `Result`
+override of a set by a single binding (which leaves the declaration and the elements behind), and
+an axis that is declared wrongly. Rejected, as in Gore: panicking where the definition is written, and a `Result`
 from every step of the DSL.
 
 **A component is an `Arc<T>`, and nothing is taken by value.** A component is shared by everything
@@ -86,7 +86,8 @@ likely a mistake than a wish for the unnamed key.
 
 **Overrides are by key.** `overridden_by` replaces every binding of a key, whatever its tags, as
 upstream does; elements and modifications accumulate. A single binding that overrides a set leaves
-the elements of the set behind, which is reported as a definition error and not resolved silently.
+the declaration and the elements of the set behind, which is reported as a definition error and
+not resolved silently.
 
 ## Functoids
 
