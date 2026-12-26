@@ -132,8 +132,19 @@ fn source(field: &Field) -> Result<Source> {
     }
 }
 
+/// Refuses a field that borrows, unless it is a shared reference that is `'static`: a copy of
+/// such a component borrows nothing from the locator.
 fn refuse_reference(ty: &Type) -> Result<()> {
     match ty {
+        Type::Reference(reference)
+            if reference.mutability.is_none()
+                && reference
+                    .lifetime
+                    .as_ref()
+                    .is_some_and(|lifetime| lifetime.ident == "static") =>
+        {
+            Ok(())
+        }
         Type::Reference(reference) => Err(Error::new(
             reference.and_token.span,
             "a component cannot borrow another: take `Arc<T>` to share the component of `T`",
@@ -225,6 +236,14 @@ mod tests {
                     #[default]
                     text: &'static str,
                 }
+            ),
+            quote!(
+                struct S {
+                    a: &'static Config,
+                }
+            ),
+            quote!(
+                struct S(&'static str);
             ),
         ];
         for input in accepted {
@@ -323,17 +342,23 @@ mod tests {
                 ),
             ),
             (
-                "a reference",
+                "a reference of a lifetime parameter",
                 quote!(
-                    struct S {
-                        a: &'static Config,
+                    struct S<'a> {
+                        a: &'a Config,
                     }
                 ),
             ),
             (
-                "a reference in a tuple struct",
+                "a reference without a lifetime in a tuple struct",
                 quote!(
-                    struct S(&'static str);
+                    struct S(&str);
+                ),
+            ),
+            (
+                "a mutable reference",
+                quote!(
+                    struct S(&'static mut u8);
                 ),
             ),
         ];

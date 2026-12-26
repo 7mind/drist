@@ -542,8 +542,10 @@ where
 /// ```
 ///
 /// A field of type `Arc<T>` receives the component of `T`; a field of any other type `T`
-/// receives a clone of the component of `T`. `#[id("name")]` asks for a named component, and
-/// `#[default]` fills a field with `Default::default()` instead of a component.
+/// receives a clone of the component of `T`. So a field of type `&'static T` receives a copy of
+/// the component of type `&'static T`; a field that borrows with any other lifetime is refused.
+/// `#[id("name")]` asks for a named component, and `#[default]` fills a field with
+/// `Default::default()` instead of a component.
 pub trait Component: Sized + Send + Sync + 'static {
     /// The functoid that makes the value from its dependencies.
     fn constructor() -> Functoid<Self>;

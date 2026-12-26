@@ -458,3 +458,21 @@ fn the_macros_compile_among_names_that_shadow_theirs() {
         .expect("a run");
     assert_eq!(holder, 3);
 }
+
+#[derive(Component)]
+struct Greeting(&'static str);
+
+#[test]
+fn a_field_of_a_static_reference_receives_a_copy_of_that_component() {
+    let greeting = drist::Injector::new()
+        .run(
+            &module![
+                make::<&'static str>().from_value("hello"),
+                make::<Greeting>()
+            ],
+            (),
+            |greeting: &Greeting| greeting.0,
+        )
+        .expect("a run");
+    assert_eq!(greeting, "hello");
+}
