@@ -227,8 +227,9 @@ that is declared and not needed may be left out, as upstream allows; one that is
 refused.
 
 **Whether a run must be awaited is a property of the run.** `Plan::is_async` does not count the
-plans of subcontexts, because a run is asked for on its own; `Subcontext::plan().is_async()` tells
-for a run, and the synchronous `run` refuses a run with asynchronous steps.
+plans of subcontexts, because a run is asked for on its own. `Subcontext::plan().is_async()` tells
+whether the steps of a run must be awaited; it does not count an asynchronous function given to
+`extract_with`. The synchronous `run` refuses a run in either case, before anything runs.
 
 **Assisted injection is a function type.** A factory is the key
 `dyn Fn(A) -> R + Send + Sync`, bound with `make::<…>().from_factory(f)`. The function takes

@@ -862,8 +862,8 @@ The ports differ most in what they can check before the program runs. From their
 | What | How |
 | --- | --- |
 | Selection of bindings | 56,459 recorded answers of Scala distage on 4,000 modules, and 51,535 on 3,000 modules whose sets hold references, replayed against the solver and through `Injector::plan` |
-| The solver | 28,827 solutions and 4,803 verdicts of Gore's solver on 2,403 problems, compared field by field (the last verdict, of a problem of 10,000 keys, in an ignored test) |
-| Upstream tests | the cases of upstream `AxisTest` and `PlanVerifierTest` that Gore transcribed, in `src/solver/tests` |
+| The solver | 28,827 solutions and 4,803 verdicts of Gore's solver on 2,403 problems, compared field by field (the last verdict, of a problem of 20,000 keys, in an ignored test) |
+| Upstream tests | the cases of upstream `AxisTest`, `PlanVerifierTest` and `CliParserTest`, transcribed in `src/solver/tests` and `src/cli/tests.rs` |
 | Verification | compared with planning under every complete activation: 40,000 random problems in the solver, and 4,500 random modules through the injector, on every run |
 | Releases | a failure injected at every constructor call, as an error and as a panic: 1,576 plans of random modules with `produce` and again with `produce_async`, and 4,312 plans of the corpus modules with `produce` |
 | Gore's tests | `tests/gore_*.rs`: 92 tests ported from Gore, among them its transcription of upstream `SubcontextTest` |
