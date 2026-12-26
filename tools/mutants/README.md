@@ -50,6 +50,9 @@ is what is wrong, that is a finding to report, not an entry to change.
 declared options), `planner` (scopes of subcontexts, fallback, locals, order of steps, issues),
 `definitions` (keys, binding identity, overrides, `validate`, axes), `functoid` (composition,
 annotations, factories), `provisioning` (producing, releasing, locators, lifecycles),
-`subcontext` (runs), `verify` (what a report says), `fork`, `macros` (`drist-macros`).
-
-`src/roles` and `src/latch.rs` have no entries yet.
+`subcontext` (runs), `verify` (what a report says), `fork`, `macros` (`drist-macros`), `roles`
+(the role launcher: the command line and its refusals, the steps of a launch and the table of
+failures, what must be awaited, the shutdown initiator, the log, the bundled roles, the wiring
+check, the exit status of `main`; `docs/roles.md` and Gore's launcher mutants) and `latch` (what
+the requests to stop are made of). A rule of the latch whose breaking makes a test wait forever
+has no entry: a test that does not end proves nothing.

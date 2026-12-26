@@ -14,7 +14,7 @@ Copyright (c) 2026 Septimal Mind).
 """
 
 GROUPS = ['solver', 'cli', 'planner', 'definitions', 'functoid', 'provisioning', 'subcontext', 'verify',
-          'fork', 'macros']
+          'fork', 'macros', 'roles', 'latch']
 
 
 class Mutant:
@@ -58,6 +58,15 @@ SUBCONTEXT = [['--test', 'gore_subcontext'], ['--test', 'async_subcontext']]
 VERIFY = [['--test', 'gore_verify'], ['--test', 'smoke']]
 FORK = [['--test', 'fork']]
 MACROS = [['-p', 'drist-macros'], ['--test', 'macros'], ['--test', 'derived']]
+ROLES = [['--test', 'roles'], ['--test', 'roles_async']]
+ROLES_ASYNC = [['--test', 'roles_async'], ['--test', 'roles']]
+ROLES_LOG = [['--test', 'roles'], ['--lib', 'roles::']]
+ROLES_CHECK = [['--test', 'roles_check']]
+# the example binary, which these tests build with a cargo of their own
+ROLES_SHOP = [['--test', 'roles_shop']]
+# the tests of wakers, which poll by hand and do not wait for what a broken latch never does
+WAKERS = [['--test', 'roles_async', 'a_waker_that_panics_does_not_keep_the_other_wakers_from_being_woken']]
+LATCH = [['--lib', 'latch::']]
 
 SOLVE_RS = 'src/solver/solve.rs'
 PROBLEM_RS = 'src/solver/problem.rs'
@@ -86,6 +95,17 @@ MACRO_AXIS_RS = 'drist-macros/src/axis.rs'
 MACRO_COMPONENT_RS = 'drist-macros/src/component.rs'
 MACRO_INTERFACE_RS = 'drist-macros/src/interface.rs'
 MACRO_NAMES_RS = 'drist-macros/src/names.rs'
+ROLES_APP_RS = 'src/roles/app.rs'
+ROLES_LAUNCH_RS = 'src/roles/launch.rs'
+ROLES_INFO_RS = 'src/roles/info.rs'
+ROLES_ACTIVATION_RS = 'src/roles/activation.rs'
+ROLES_CALL_RS = 'src/roles/call.rs'
+ROLES_SIGNAL_RS = 'src/roles/signal.rs'
+ROLES_BUNDLED_RS = 'src/roles/bundled.rs'
+ROLES_CHECK_RS = 'src/roles/check.rs'
+ROLES_LOGGER_RS = 'src/roles/logger.rs'
+ROLES_PROGRAM_RS = 'src/roles/program.rs'
+LATCH_RS = 'src/latch.rs'
 
 
 # ---- the positive control ----
@@ -1604,3 +1624,487 @@ entry('macros', 'interface: dyn Trait + Send + Sync is not an interface', MACRO_
         &generics,
         &implementation,
         &sync,''', MACROS)
+
+
+# ======================================================================================
+# roles: the role launcher (docs/roles.md, the rustdoc of drist::roles; Gore docs/roles.md where
+# the two agree)
+# ======================================================================================
+
+# Gore. "What a launch does", 8: "It stops the services in the reverse order of their start."
+entry('roles', 'launch: services are stopped in the order they started', ROLES_LAUNCH_RS,
+      '''    while let Some((id, stopper)) = running.services.pop() {''',
+      '''    while let Some((id, stopper)) =
+        (!running.services.is_empty()).then(|| running.services.remove(0))
+    {''', ROLES)
+
+# Gore. Step 1: "a role that the command line names too is launched once, with the arguments from
+# there."
+entry('roles', 'launch: a required role runs again when the command line names it', ROLES_APP_RS,
+      '''        if !out.iter().any(|r| r.role == role.role) {''',
+      '''        if true {''', ROLES)
+
+# Gore. The command line: every role has the options of its own section.
+entry('roles', 'launch: every role gets the arguments of the first', ROLES_LAUNCH_RS,
+      '''        let (id, args) = (role.descriptor.id(), &given.role_parameters);''',
+      '''        let (id, args) = (role.descriptor.id(), &launch.args.roles[0].role_parameters);''',
+      ROLES)
+
+# Gore. "A command line is refused ... when it names ... a role that the application does not
+# have".
+entry('roles', 'command line: an unknown role is left out silently', ROLES_APP_RS,
+      '''        if !unknown.is_empty() {
+            let error = CommandLineError::UnknownRoles''',
+      '''        if false && !unknown.is_empty() {
+            let error = CommandLineError::UnknownRoles''', ROLES)
+
+# Gore. "it names no role, and the application requires none".
+entry('roles', 'command line: a launch without roles succeeds', ROLES_APP_RS,
+      '''        if info.required.is_empty() {''',
+      '''        if false && info.required.is_empty() {''', ROLES)
+
+# Gore. "an option that nobody declared, a value for a flag, an option without its value" -- in
+# the section of a role.
+entry('roles', 'command line: the arguments of a role are not checked', ROLES_APP_RS,
+      '''                .check(&given.role_parameters, descriptor.free_args_allowed())
+            {''',
+      '''                .check(&given.role_parameters, descriptor.free_args_allowed())
+                .or(Ok(()))
+            {''', ROLES)
+
+# Gore. "or free arguments for a role that takes none".
+entry('roles', 'command line: a role accepts free arguments whatever it declares', ROLES_APP_RS,
+      '''                .check(&given.role_parameters, descriptor.free_args_allowed())''',
+      '''                .check(&given.role_parameters, true)''', ROLES)
+
+# Gore. The same, before the first role: the options of the application.
+entry('roles', 'command line: the arguments before the first role are not checked', ROLES_APP_RS,
+      '''        if let Err(usage) = options.check(&parsed.global_parameters, false) {''',
+      '''        if let Err(usage) = options.check(&parsed.global_parameters, false).or(Ok(())) {''',
+      ROLES)
+
+# Gore. "An application adds options of its own with App::options".
+entry('roles', 'command line: the options of the application are unknown to the launcher',
+      ROLES_APP_RS,
+      '''        for def in [&launcher.def, &self.options] {''',
+      '''        for def in [&launcher.def] {''', ROLES)
+
+# Gore. Table of failures: the options declared wrongly (step 1) -> Declaration.
+entry('roles', 'command line: a mistake in the declared options is not reported', ROLES_APP_RS,
+      '''        if let Err(errors) = options.validate() {
+            return Err(LaunchError::of(LaunchFailure::Declaration(''',
+      '''        if let Err(errors) = options.validate().or(Ok(())) {
+            return Err(LaunchError::of(LaunchFailure::Declaration(''', ROLES)
+
+# Gore. Step 7 ends with the interrupt; steps 8 and 9 follow and the launch succeeds.
+entry('roles', 'launch: an interrupt while waiting is a failure', ROLES_LAUNCH_RS,
+      '''            log.warn("Termination requested", &[]);''',
+      '''            log.warn("Termination requested", &[]);
+            failures.push(LaunchFailure::InterruptedBeforeConstruction);''', ROLES)
+
+# Gore. Step 7: "It waits until the Interrupt is requested or a component asks for the end".
+entry('roles', 'launch: the launcher does not wait for a request to stop', ROLES_LAUNCH_RS,
+      '''    if failure.is_none() && !immediate {''',
+      '''    if false && failure.is_none() && !immediate {''', ROLES)
+
+# Gore. "The interrupt is looked at ... before every task" (Interrupted).
+entry('roles', 'launch: tasks go on after the interrupt', ROLES_LAUNCH_RS,
+      '''    for task in &tasks {
+        if launch.interrupt.is_requested() {''',
+      '''    for task in &tasks {
+        if false && launch.interrupt.is_requested() {''', ROLES)
+
+# Gore. "... before every start of a service": "starts no further service, stops those that run".
+entry('roles', 'launch: services go on starting after the interrupt', ROLES_LAUNCH_RS,
+      '''        if launch.interrupt.is_requested() {
+            // asked to stop while starting: stop what runs''',
+      '''        if false && launch.interrupt.is_requested() {
+            // asked to stop while starting: stop what runs''', ROLES)
+
+# Gore. "A release fails (step 9) ... Library, with every failed release".
+entry('roles', 'launch: the failure of a release is dropped', ROLES_LAUNCH_RS,
+      '''    if let Err(errors) = closed {
+        failures.push(LaunchFailure::Library(Error::Release(errors)));
+    }''',
+      '''    drop(closed);''', ROLES)
+
+# Gore. "ShutdownInitiator::fail(cause) ... Shutdown".
+entry('roles', 'shutdown: the cause given to fail is dropped', ROLES_LAUNCH_RS,
+      '''    if let Some(cause) = launch.shutdown.take_cause() {
+        failures.push(LaunchFailure::Shutdown { cause });
+    }''',
+      '''    drop(launch.shutdown.take_cause());''', ROLES)
+
+# Gore. "Only the first call to either counts."
+entry('roles', 'shutdown: the last call of fail counts', ROLES_SIGNAL_RS,
+      '''            if decision.made {
+                return;
+            }
+''', '', ROLES)
+
+# Gore. "A service fails to stop ... ServiceStopFailed ..., for every such service".
+entry('roles', 'launch: the failure of a stop is dropped', ROLES_LAUNCH_RS,
+      '''                failures.push(LaunchFailure::ServiceStopFailed { role: id, cause });''',
+      '''                drop((id, cause));''', ROLES)
+
+# Gore. "A service fails to start ... starts no further service, stops those that run".
+entry('roles', 'launch: a service that fails to start leaves the others running', ROLES_LAUNCH_RS,
+      '''                    cause,
+                });
+                break;''',
+      '''                    cause,
+                });
+                running.services.clear();
+                break;''', ROLES)
+
+# Gore. The same: "starts no further service".
+entry('roles', 'launch: services start after one failed to', ROLES_LAUNCH_RS,
+      '''                    cause,
+                });
+                break;''',
+      '''                    cause,
+                });
+                continue;''', ROLES)
+
+# Gore. "A task fails or panics (step 5): runs no further task, starts no service".
+entry('roles', 'launch: a task that fails does not end the launch', ROLES_LAUNCH_RS,
+      '''                cause,
+            });
+            return;''',
+      '''                cause,
+            });''', ROLES)
+
+# Gore. "A task, a start or a stop that panics is a failure whose cause is a PanicError" -- the
+# stop.
+entry('roles', 'panic: the panic of a stop is not caught', ROLES_CALL_RS,
+      '''pub(crate) fn stop_sync(stop: StopFn) -> Result<(), BoxError> {
+    guarded(stop)''',
+      '''pub(crate) fn stop_sync(stop: StopFn) -> Result<(), BoxError> {
+    stop()''', ROLES)
+
+# Gore. "What the launcher provides": "A binding of the application for the same key replaces the
+# launcher's."
+entry('roles', 'provided: the launcher replaces the bindings of the application', ROLES_APP_RS,
+      '''        launcher.overridden_by(&self.module)''',
+      '''        self.module.overridden_by(&launcher)''', ROLES)
+
+# Gore. Step 2: "App::default_activation, with every choice of -u replacing the default on its
+# axis."
+entry('roles', 'activation: the default activation wins over the command line', ROLES_APP_RS,
+      '''        let activation = self.default_activation.clone().with(choices);''',
+      '''        let activation =
+            crate::axis::Activation::of(choices).with(self.default_activation.choices().to_vec());''',
+      ROLES)
+
+# Gore. "Two components under one name are a mistake that every launch and App::check report".
+entry('roles', 'declaration: two components under one role name are accepted', ROLES_INFO_RS,
+      '''            Some(role) if role.key != *binding.key() => {''',
+      '''            Some(role) if false && role.key != *binding.key() => {''', ROLES)
+
+# Gore. "A descriptor with an empty name, a name that starts with a colon or contains a space ...
+# is a mistake that every launch reports".
+entry('roles', 'declaration: a descriptor is not checked', ROLES_INFO_RS,
+      '''        if !faults.is_empty() {''',
+      '''        if false && !faults.is_empty() {''', ROLES)
+
+# Gore. The same sentence: "or options declared wrongly".
+entry('roles', 'declaration: the mistakes of the options of a role are not reported', ROLES_INFO_RS,
+      '''    if let Err(mistakes) = descriptor.option_defs().validate() {''',
+      '''    if let Err(mistakes) = descriptor.option_defs().validate().or(Ok(())) {''', ROLES)
+
+# Gore. RolesInfo::available: "All roles of the application, sorted by name."
+entry('roles', 'info: the available roles are listed in reverse', ROLES_INFO_RS,
+      '''    available.sort_by(|a, b| a.descriptor.id().cmp(b.descriptor.id()));''',
+      '''    available.sort_by(|a, b| b.descriptor.id().cmp(a.descriptor.id()));''', ROLES)
+
+# Gore. "The bundled roles are not among the roles that :all-tasks and :all-roles run."
+entry('roles', 'bundled: the bundled roles count as roles of the application', ROLES_APP_RS,
+      '''            if bundled {
+                continue;
+            }''',
+      '''            if false && bundled {
+                continue;
+            }''', ROLES)
+
+# Gore. -u: a choice that "contradicts another choice on the same axis" is refused.
+entry('roles', 'activation: of two choices on one axis the last wins', ROLES_ACTIVATION_RS,
+      '''    if conflicts.is_empty() {''',
+      '''    if true || conflicts.is_empty() {''', ROLES)
+
+# Gore. "(the same choice twice is one choice)".
+entry('roles', 'activation: the same choice twice is a conflict', ROLES_ACTIVATION_RS,
+      '''        if !names.iter().any(|n| n == choice_name) {''',
+      '''        if true {''', ROLES)
+
+# Gore. "the level or the format of the log is unknown" -> refused.
+entry('roles', 'log: an unknown level means info', ROLES_LOGGER_RS,
+      '''            .find(|l| l.name().eq_ignore_ascii_case(text))''',
+      '''            .find(|l| l.name().eq_ignore_ascii_case(text))
+            .or(Some(Level::Info))''', ROLES_LOG)
+
+# Gore. "-lf format ... the format of the log: text (the default) or json".
+entry('roles', 'log: the format option is ignored', ROLES_APP_RS,
+      '''    Ok(Logger::new(sink, level, format))''',
+      '''    Ok(Logger::new(sink, level, {
+        let _ = format;
+        Format::Text
+    }))''', ROLES_LOG)
+
+# Gore. "-ll level": entries below the level are not written.
+entry('roles', 'log: entries below the level are written', ROLES_LOGGER_RS,
+      '''        if level < self.inner.level {
+            return;
+        }''',
+      '''        if false && level < self.inner.level {
+            return;
+        }''', ROLES_LOG)
+
+# Gore. Bundled roles: "a role bound under several conditions runs once".
+entry('roles', 'bundled: a role with two conditional bindings runs twice', ROLES_BUNDLED_RS,
+      '''        .filter(|e| seen.insert(id(e).to_string()))''',
+      '''        .filter(|e| {
+            seen.insert(id(e).to_string());
+            true
+        })''', ROLES)
+
+# Gore. ":all-roles ... stops them in reverse".
+entry('roles', 'bundled: all-roles stops its services in the order they started', ROLES_BUNDLED_RS,
+      '''    for (role, stop) in running.into_iter().rev() {''',
+      '''    for (role, stop) in running.into_iter() {''', ROLES)
+
+# Gore. "A failure among the roles they run is the failure of the bundled role" -- what started is
+# stopped.
+entry('roles', 'bundled: all-roles leaves services running when one fails to start', ROLES_BUNDLED_RS,
+      '''                    failures.extend(stop_all_sync(running));''',
+      '''                    drop(running);''', ROLES)
+
+# Gore. The same: :all-tasks stops at a failure.
+entry('roles', 'bundled: all-tasks goes on after a task failed', ROLES_BUNDLED_RS,
+      '''            run_task_sync(&entry.task, args).map_err(|cause| task_failed(&entry.id, cause))?;''',
+      '''            let _ = run_task_sync(&entry.task, args).map_err(|cause| task_failed(&entry.id, cause));''',
+      ROLES)
+
+# Gore. "They follow the activation: a role that exists only under another choice is left out".
+entry('roles', 'bundled: the tasks of all-tasks exist whatever their condition', ROLES_APP_RS,
+      '''                    tasks = tasks.add(functoid).tagged(tags).annotated(entry);''',
+      '''                    tasks = tasks
+                        .add(functoid)
+                        .tagged(Vec::<crate::axis::Choice>::new())
+                        .annotated(entry);''', ROLES)
+
+# Gore. ":help prints ... every role with its options".
+entry('roles', 'bundled: the help lists no roles', ROLES_APP_RS,
+      '''            descriptors: available.iter().map(|r| r.descriptor.schema()).collect(),''',
+      '''            descriptors: available.iter().take(0).map(|r| r.descriptor.schema()).collect(),''',
+      ROLES)
+
+# Gore. CheckConfig::roles: "* -role1 -role2: all but these."
+entry('roles', 'check: the roles that a selection excludes are checked', ROLES_CHECK_RS,
+      '''        .filter(|r| named.contains(r.descriptor.id()) != excluding)''',
+      '''        .filter(|r| named.contains(r.descriptor.id()) != excluding || excluding)''', ROLES_CHECK)
+
+# Gore. "A selection ... that cannot be understood ... gives a report that is not ok" -- an unknown
+# role.
+entry('roles', 'check: an unknown role in a selection is ignored', ROLES_CHECK_RS,
+      '''    if !unknown.is_empty() {''',
+      '''    if false && !unknown.is_empty() {''', ROLES_CHECK)
+
+# Gore. "a selection that leaves no role".
+entry('roles', 'check: a selection that leaves no role passes on', ROLES_CHECK_RS,
+      '''    if out.is_empty() {''',
+      '''    if false && out.is_empty() {''', ROLES_CHECK)
+
+# Gore. CheckConfig::exclude_activations.
+entry('roles', 'check: the excluded activations are ignored', ROLES_CHECK_RS,
+      '''                verify.exclude(combination)''',
+      '''                drop(combination);
+                verify''', ROLES_CHECK)
+
+# Gore. "A combination of several choices forbids them together, not each of them."
+entry('roles', 'check: an exclusion of several choices forbids each of them', ROLES_CHECK_RS,
+      '''                verify.exclude(combination)''',
+      '''                combination
+                    .into_iter()
+                    .fold(verify, |verify, choice| verify.exclude(choice))''', ROLES_CHECK)
+
+# Gore. CheckConfig::verify: "further options of Injector::verify_with".
+entry('roles', 'check: the further options of the verification are dropped', ROLES_CHECK_RS,
+      '''            .fold(config.verify.clone(), |verify, combination| {''',
+      '''            .fold(Verify::new(), |verify, combination| {''', ROLES_CHECK)
+
+# Gore. "a mistake in the declaration of roles or options give a report that is not ok".
+entry('roles', 'check: a clash of role names is not reported', ROLES_CHECK_RS,
+      '''        if !discovery.errors.is_empty() {
+            return refused(''',
+      '''        if false && !discovery.errors.is_empty() {
+            return refused(''', ROLES_CHECK)
+
+# Gore. The same, the options of the application.
+entry('roles', 'check: wrongly declared options are not reported', ROLES_CHECK_RS,
+      '''        if let Err(errors) = options.validate() {
+            return refused(''',
+      '''        if let Err(errors) = options.validate().or(Ok(())) {
+            return refused(''', ROLES_CHECK)
+
+# App::run: "A launch ... whose plan has asynchronous steps, is refused before anything is
+# constructed (LaunchFailure::NeedsAsync)".
+entry('roles', 'async: App::run takes a plan with asynchronous steps', ROLES_LAUNCH_RS,
+      '''        if !roles.is_empty() || !keys.is_empty() {''',
+      '''        if !roles.is_empty() {''', ROLES_ASYNC)
+
+# App::run: "A launch that names a role declared with make_async_task or make_async_service".
+entry('roles', 'async: App::run takes a role declared as asynchronous', ROLES_LAUNCH_RS,
+      '''        .filter(|r| r.is_async)''',
+      '''        .filter(|r| false && r.is_async)''', ROLES_ASYNC)
+
+# App::run: "that runs one through :all-tasks or :all-roles".
+entry('roles', 'async: App::run takes an asynchronous role that all-tasks would run', ROLES_LAUNCH_RS,
+      '''                .filter(|e| e.is_async && !out.contains(&e.role));''',
+      '''                .filter(|e| false && e.is_async && !out.contains(&e.role));''', ROLES_ASYNC)
+
+# "Every declaration of the role must agree in its descriptor, its kind and whether it is
+# asynchronous; declarations that disagree are a mistake that every launch and App::check report".
+entry('roles', 'declaration: declarations of one role that disagree are accepted', ROLES_INFO_RS,
+      '''                if !differences.is_empty() {''',
+      '''                if false && !differences.is_empty() {''', ROLES_ASYNC)
+
+# The same sentence: the descriptor.
+entry('roles', 'declaration: declarations with different descriptors agree', ROLES_INFO_RS,
+      '''    if first.descriptor != tag.descriptor {''',
+      '''    if false && first.descriptor != tag.descriptor {''', ROLES_ASYNC)
+
+# The same sentence: "So whether a role is asynchronous does not depend on the activation."
+entry('roles', 'declaration: a synchronous and an asynchronous declaration agree', ROLES_INFO_RS,
+      '''    if first.is_async != tag.is_async {''',
+      '''    if false && first.is_async != tag.is_async {''', ROLES_ASYNC)
+
+# LaunchError: "A cause given to ShutdownInitiator::fail ... is listed last".
+entry('roles', 'shutdown: the cause given to fail is listed first', ROLES_LAUNCH_RS,
+      '''        failures.push(LaunchFailure::Shutdown { cause });''',
+      '''        failures.insert(0, LaunchFailure::Shutdown { cause });''', ROLES)
+
+# The same: "is collected at the end of the launch, on every path ... whenever it was given".
+entry('roles', 'shutdown: the cause given to fail is lost when the launch failed otherwise',
+      ROLES_LAUNCH_RS,
+      '''        Err(error) => error.failures,
+    };''',
+      '''        Err(error) => return Err(error),
+    };''', ROLES)
+
+# "A task, a start or a stop that panics is a failure whose cause is a PanicError" -- the task.
+entry('roles', 'panic: the panic of a task is not caught', ROLES_CALL_RS,
+      '''        TaskImpl::Sync(task) => guarded(|| task.run(args)),
+        TaskImpl::Dual(task) => guarded(|| task.run_sync(args)),''',
+      '''        TaskImpl::Sync(task) => task.run(args),
+        TaskImpl::Dual(task) => guarded(|| task.run_sync(args)),''', ROLES)
+
+# The same: the start of a service.
+entry('roles', 'panic: the panic of a start is not caught', ROLES_CALL_RS,
+      '''        ServiceImpl::Sync(service) => guarded(|| service.start(args))?,''',
+      '''        ServiceImpl::Sync(service) => service.start(args)?,''', ROLES)
+
+# The same, for what is awaited: a future of a role that panics fails the role.
+entry('roles', 'panic: the panic of an asynchronous role is not caught', ROLES_CALL_RS,
+      '''        Ok(future) => {
+            CatchPanic {
+                future: Some(future),
+            }
+            .await
+        }''',
+      '''        Ok(future) => future.await,''', ROLES_ASYNC)
+
+# Table of failures: a service that fails to start -> "stops those that run" -- in an asynchronous
+# launch too, where a stop is awaited.
+entry('roles', 'launch: after a failed start the services are left to be dropped', ROLES_LAUNCH_RS,
+      '''    failures.extend(failure);
+''',
+      '''    if failure.is_some() {
+        failures.extend(failure);
+        return;
+    }
+''', ROLES_ASYNC)
+
+# "control characters in the message are escaped as in a quoted value, so one call is always one
+# line."
+entry('roles', 'log: a line break in a message breaks the line', ROLES_LOGGER_RS,
+      '''        if c.is_control() {
+            line.extend(c.escape_debug());''',
+      '''        if false && c.is_control() {
+            line.extend(c.escape_debug());''', ROLES_LOG)
+
+# "a value or a field name in quotes when it is empty or has a space, a quote, an equals sign or a
+# control character".
+entry('roles', 'log: a value with an equals sign is not quoted', ROLES_LOGGER_RS,
+      '''            .any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '=')''',
+      '''            .any(|c| c.is_whitespace() || c.is_control() || c == '"')''', ROLES_LOG)
+
+# roles::main: "The process exits with status 0, or with status 1 after printing the error".
+entry('roles', 'main: a failed launch exits with status 0', ROLES_PROGRAM_RS,
+      '''            Err(error) => {
+                report(error);
+                i32::from(FAILURE)
+            }''',
+      '''            Err(error) => {
+                report(error);
+                0
+            }''', ROLES_SHOP)
+
+
+# ======================================================================================
+# latch: src/latch.rs, what the requests to stop are made of
+# ======================================================================================
+
+# Latch: "A flag that is set once" -- a latch that was set stays set, and a waiter that comes later
+# is ready at once.
+entry('latch', 'poll: a future polled after the latch was set waits', LATCH_RS,
+      '''        if state.set {
+            drop(state);
+            return Poll::Ready(());
+        }''',
+      '''        if false && state.set {
+            drop(state);
+            return Poll::Ready(());
+        }''', WAKERS + LATCH)
+
+# Latch::set: "a waker that panics does not keep the others from being woken."
+entry('latch', 'set: a waker that panics keeps the others', LATCH_RS,
+      '''            if let Err(payload) = catch_unwind(AssertUnwindSafe(|| waker.wake())) {
+                dispose(payload);
+            }''',
+      '''            waker.wake();''', WAKERS + LATCH)
+
+# dispose: "what that panic carries is forgotten rather than dropped, so that no panic leaves
+# here."
+entry('latch', 'set: the payload of a panicking waker is dropped', LATCH_RS,
+      '''                dispose(payload);''',
+      '''                drop(payload);''', WAKERS + LATCH)
+
+# Latch::forward_to: "Makes follower set when this latch is set".
+entry('latch', 'set: following latches are not set', LATCH_RS,
+      '''        for follower in followers.iter().filter_map(Weak::upgrade) {
+            follower.set();
+        }''',
+      '''        drop(followers);''', LATCH)
+
+# Latch::forward_to: "at once if it is set already."
+entry('latch', 'forward: a latch set already does not set its follower', LATCH_RS,
+      '''        if state.set {
+            drop(state);
+            follower.set();
+            return;
+        }''',
+      '''        if false && state.set {
+            drop(state);
+            follower.set();
+            return;
+        }''', LATCH)
+
+# poll_set: "registering its waker" -- the waker of the latest poll is the one woken.
+entry('latch', 'poll: a future polled again keeps the waker of its first poll', LATCH_RS,
+      '''                Some(entry) => Some(std::mem::replace(&mut entry.1, waker)),''',
+      '''                Some(_entry) => Some(waker),''', LATCH)
+
+# Latch::wait_timeout: "returns whether it is set."
+entry('latch', 'wait_timeout: a wait that timed out says the latch is set', LATCH_RS,
+      '''                    _ => return false,''',
+      '''                    _ => return true,''', [['--test', 'fork']] + LATCH)
