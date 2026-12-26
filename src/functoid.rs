@@ -422,7 +422,7 @@ impl<R: 'static> Functoid<R> {
     }
 
     /// Declares a further dependency: the component of `T` is made before the functoid runs and
-    /// is not passed to it. A key that the functoid depends on already adds nothing.
+    /// is not passed to it. A dependency that was added before adds nothing.
     pub fn add_dependency<T: ?Sized + Send + Sync + 'static>(self) -> Functoid<R> {
         self.add_dependency_key(DIKey::of::<T>())
     }
@@ -436,7 +436,7 @@ impl<R: 'static> Functoid<R> {
     }
 
     /// Declares a further dependency on the component of a key; see
-    /// [`Functoid::add_dependency`]. A key that the functoid depends on already adds nothing.
+    /// [`Functoid::add_dependency`]. A dependency that was added before adds nothing.
     pub fn add_dependency_key(mut self, key: DIKey) -> Functoid<R> {
         add_dependency(&mut self.params, key);
         self

@@ -896,9 +896,10 @@ The ports differ most in what they can check before the program runs. From their
 | Releases | a failure injected at every constructor call, as an error and as a panic: 1,576 plans of random modules with `produce` and again with `produce_async`, and 4,312 plans of the corpus modules with `produce` |
 | Gore's tests | `tests/gore_*.rs`: 92 tests ported from Gore, among them its transcription of upstream `SubcontextTest` |
 | Command-line parser | 34,425 recorded answers of the Scala parser, and the help it renders for six schemas, byte for byte |
-| Role launcher | tests of the synchronous and the asynchronous launch and of the wiring check, and Gore's role examples; not a transcription of upstream `RoleAppTest`, and no test runs a role program as a process |
+| Role launcher | tests of the synchronous and the asynchronous launch and of the wiring check, and Gore's role examples; two tests run the example `roles_shop` as a process (an HTTP request, and the exit status after a refused launch); not a transcription of upstream `RoleAppTest` |
 | This README | every Rust block is an excerpt of a compiled and executed example, and every quoted output is compared with what the example prints |
-| The tests themselves | not checked: there is no list of mutants |
+| The tests themselves | a fixed list of 317 single changes to the library, each of which removes one stated behaviour and must fail a test (`make mutants`) |
+| Review | two independent reviews, of the role launcher and of the core, each with reproductions; what they found is corrected and held by tests, or stated under [Limits](#limits) |
 
 ## Performance
 
@@ -974,7 +975,8 @@ a compiled example, and that every quoted output is what the example prints.
   same time.
 - Dependency cycles are rejected, not resolved.
 - Subcontexts nest, and validating, planning, verifying and dropping a module recurse once per
-  level of nesting: the depth of nesting is limited by the stack.
+  level of nesting: the depth of nesting is limited by the stack. So is the depth of a composition
+  of functoids (`map` upon `map`), which is called and dropped link by link.
 - `&Alias` with `type Alias = dyn Trait;` cannot be a parameter: write `&dyn Trait`, take
   `Arc<Alias>`, or declare `type Alias<'a> = dyn Trait + 'a`.
 - A trait with a lifetime parameter or an associated type cannot be marked with

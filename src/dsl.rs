@@ -466,7 +466,7 @@ impl<K: ?Sized + Send + Sync + 'static> Bound<K> {
     }
 
     /// Declares a further dependency: the component of `T` is made before this one and is not
-    /// passed to its constructor. A key that the binding depends on already adds nothing.
+    /// passed to its constructor. A dependency that was added before adds nothing.
     pub fn add_dependency<T: ?Sized + Send + Sync + 'static>(self) -> Bound<K> {
         self.add_dependency_key(DIKey::of::<T>())
     }
@@ -891,8 +891,7 @@ impl<K: ?Sized + Send + Sync + 'static> Modification<K> {
     }
 
     /// Declares a further dependency: the component of `T` is made before the modification is
-    /// applied and is not passed to it. A key that the modification depends on already adds
-    /// nothing.
+    /// applied and is not passed to it. A dependency that was added before adds nothing.
     pub fn add_dependency<T: ?Sized + Send + Sync + 'static>(self) -> Modification<K> {
         self.add_dependency_key(DIKey::of::<T>())
     }

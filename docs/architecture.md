@@ -342,9 +342,11 @@ specifies the launch.
 | Scale | long chains, large sets, long cycles; verification of layered modules (the largest behind `#[ignore]`) | `src/solver/tests/depth.rs`, `verify_scale`, `verify_scale_large` |
 | Asynchronous construction | awaiting, failures, panics, dropped futures, threads | `tests/async_produce.rs`, `tests/async_subcontext.rs` |
 | Background workers | a worker from construction to close, its end, its panic, a failure after it started | `tests/fork.rs` |
-| Roles | the synchronous and the asynchronous launch, the wiring check | `tests/roles.rs`, `tests/roles_async.rs`, `tests/roles_check.rs` |
+| Roles | the synchronous and the asynchronous launch, the wiring check, the example run as a process | `tests/roles.rs`, `tests/roles_async.rs`, `tests/roles_check.rs`, `tests/roles_shop.rs` |
 | Documents | every Rust block of the documents is an excerpt of a compiled example; quoted output is what the example prints | `tests/readme.rs` |
 
 What the compiler refuses, such as a parameter taken by value or a result that does not fit
-the key, is not tested: the repository has no tests that are expected not to compile. Unlike
-Gore, the repository has no list of mutants.
+the key, is not tested, with one exception: a doc test shows that a definition of one key does
+not coerce to a definition of another. As in Gore, a fixed list of single changes to the
+library, each of which the tests must notice, checks the tests themselves (`tools/mutants`,
+`make mutants`).
