@@ -3,7 +3,8 @@
 //! Every ```` ```rust ```` block of `README.md` and of `docs/*.md` must be a contiguous excerpt,
 //! indentation aside, of a file under `examples/` or of this file. Every ```` ```text ```` block
 //! that follows a paragraph ending in "prints:" must be what the command named in that paragraph,
-//! `cargo run --example <name> [-- <arguments>]`, writes to its standard output. `cargo test`
+//! `cargo run --example <name> [-- <arguments>]`, writes to its standard output, spaces at the
+//! ends of lines aside. `cargo test`
 //! builds the examples next to this test, which runs them from there.
 
 use std::fs;
@@ -192,7 +193,13 @@ fn run_example(name: &str, arguments: &[String]) -> Result<String, String> {
                 path.display()
             )
         })?;
-    String::from_utf8(output.stdout).map_err(|e| format!("{name} printed no UTF-8: {e}"))
+    let text =
+        String::from_utf8(output.stdout).map_err(|e| format!("{name} printed no UTF-8: {e}"))?;
+    // a document keeps no spaces at the end of a line
+    Ok(text
+        .lines()
+        .map(|line| format!("{}\n", line.trim_end()))
+        .collect())
 }
 
 #[test]

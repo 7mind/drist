@@ -40,6 +40,10 @@ required-features = ["macros"]
 name = "tour"
 required-features = ["macros"]
 
+[[example]]
+name = "readme_roles"
+required-features = ["macros"]
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
