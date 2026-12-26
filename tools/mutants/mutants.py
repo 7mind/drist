@@ -2180,7 +2180,7 @@ entry('functoid', 'run: the mistakes of the module are left out beside those of 
       PRODUCE_RS,
       '''                Err(DefinitionErrors(errors)) => errors,''',
       '''                Err(DefinitionErrors(_)) => Vec::new(),''',
-      FUNCTOID + [['--test', 'gore_produce'], ['--test', 'lifecycle']])
+      FUNCTOID + [['--test', 'gore_produce'], ['--test', 'lifecycle']] + [['--test', 'async_produce']])
 
 # Activation: "It prints as axis:choice, axis:choice in the order of the names" -- of the axes,
 # then of the choices.
