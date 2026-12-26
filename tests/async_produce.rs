@@ -279,7 +279,6 @@ fn dropping_the_future_of_produce_async_runs_the_synchronous_releases() {
 }
 
 #[test]
-#[ignore = "defect: dropping produce_async during the cleanup of a failure skips the synchronous releases left"]
 fn dropping_the_future_of_produce_async_during_a_cleanup_runs_the_synchronous_releases() {
     let j = Journal::new();
     let gate = Gate::new();
@@ -305,7 +304,6 @@ fn dropping_the_future_of_produce_async_during_a_cleanup_runs_the_synchronous_re
 }
 
 #[test]
-#[ignore = "defect: dropping the future of close_async skips the synchronous releases left"]
 fn dropping_the_future_of_close_async_runs_the_synchronous_releases() {
     let j = Journal::new();
     let gate = Gate::new();
@@ -435,8 +433,6 @@ fn an_asynchronous_constructor_that_panics_runs_the_synchronous_releases() {
 }
 
 #[test]
-#[ignore = "defect: a panic in produce_async drops the asynchronous releases without running them, \
-            though produce promises that a panic releases everything acquired"]
 fn an_asynchronous_constructor_that_panics_awaits_the_asynchronous_releases() {
     let j = Journal::new();
     let plan = plan_of(&panicking_after_an_asynchronous_release(&j), "c");

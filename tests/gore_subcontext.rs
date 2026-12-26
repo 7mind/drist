@@ -885,7 +885,6 @@ fn subcontext_definitions() {
 }
 
 #[test]
-#[ignore = "defect: a faulty extractor stays reported after a later extract_with replaced it"]
 fn a_later_extract_with_replaces_a_faulty_one() {
     let inner = module![make::<i32>().from_value(1)];
     let replaced = module![

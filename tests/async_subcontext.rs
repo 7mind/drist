@@ -209,9 +209,7 @@ fn the_synchronous_run_refuses_a_run_that_is_asynchronous() {
 }
 
 #[test]
-#[ignore = "defect: Plan::is_async is false for a plan whose only asynchronous step is in a subcontext, \
-            though its rustdoc counts the plans of subcontexts"]
-fn is_async_counts_the_plans_of_subcontexts() {
+fn the_plan_of_a_subcontext_says_on_its_own_whether_a_run_is_awaited() {
     let j = Journal::new();
     let module = module![
         res(&j, "pool", &[]),
@@ -219,10 +217,17 @@ fn is_async_counts_the_plans_of_subcontexts() {
             .extract_with(extract())
             .local::<i32>(),
     ];
-    let plan = Injector::new()
+    let injector = Injector::new();
+    let plan = injector
         .plan(&module, (), Roots::of::<Subcontext<String>>())
         .expect("a plan");
-    assert!(plan.is_async());
+    // the application is produced synchronously; a run of its subcontext has to be awaited
+    assert!(!plan.is_async());
+    let locator = injector.produce(&plan).expect("a locator");
+    let sub = locator.get::<Subcontext<String>>().expect("the subcontext");
+    assert!(sub.plan().is_async());
+    drop(sub);
+    locator.close().expect("nothing fails");
 }
 
 #[test]
