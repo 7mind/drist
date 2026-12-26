@@ -197,6 +197,13 @@ fn activation() {
     assert_eq!(a.to_string(), "repo:prod, world:mock");
     assert_eq!(b.to_string(), "mode:fast, repo:dummy, world:mock");
     assert_eq!(Activation::empty().to_string(), "(empty)");
+    // by the name of the axis, although '-' comes before ':'
+    axis_by_hand!(Api, "api", [V1 = "v1"]);
+    axis_by_hand!(ApiVersion, "api-version", [V2 = "v2"]);
+    assert_eq!(
+        Activation::of((ApiVersion::V2, Api::V1)).to_string(),
+        "api:v1, api-version:v2"
+    );
     assert_eq!(a.choices().len(), 2);
     // deriving b left a as it was
     assert_eq!(

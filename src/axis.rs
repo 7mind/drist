@@ -304,9 +304,11 @@ pub(crate) fn conjunction_defects(choices: &[Choice]) -> Vec<String> {
     out
 }
 
+/// The choices by the name of the axis, then by the name of the choice.
 pub(crate) fn choices_string(choices: &[Choice]) -> String {
-    let mut parts: Vec<String> = choices.iter().map(Choice::to_string).collect();
-    parts.sort();
+    let mut sorted: Vec<&Choice> = choices.iter().collect();
+    sorted.sort_by_key(|choice| (choice.axis.name, choice.name()));
+    let parts: Vec<String> = sorted.iter().map(|choice| choice.to_string()).collect();
     parts.join(", ")
 }
 
