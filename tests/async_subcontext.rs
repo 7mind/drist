@@ -430,3 +430,32 @@ fn one_subcontext_runs_asynchronously_on_several_threads_at_once() {
     assert_eq!(opened, 2 * runs + 1);
     assert_eq!(opened, closed);
 }
+
+/// Writes to the journal when it is dropped.
+struct Noted(Journal);
+
+impl Drop for Noted {
+    fn drop(&mut self) {
+        self.0.write("dropped");
+    }
+}
+
+#[test]
+fn what_a_run_extracted_is_released_before_it_is_let_go_of() {
+    let journal = Journal::new();
+    let written = journal.clone();
+    let module = module![make_subcontext::<Noted>(module![]).extract_with(move || {
+        let released = written.clone();
+        Lifecycle::new(Noted(written.clone()), move || released.write("released"))
+    })];
+    let injector = Injector::new();
+    let plan = injector
+        .plan(&module, (), Roots::of::<Subcontext<Noted>>())
+        .expect("a plan");
+    let locator = injector.produce(&plan).expect("a locator");
+    let subcontext = locator.get::<Subcontext<Noted>>().expect("the subcontext");
+    subcontext.run(|_| ()).expect("a run");
+    assert_eq!(journal.take(), ["released", "dropped"]);
+    block_on(subcontext.run_async(|_| async {})).expect("a run");
+    assert_eq!(journal.take(), ["released", "dropped"]);
+}

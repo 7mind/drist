@@ -361,8 +361,9 @@ impl<T: ?Sized + Send + Sync + 'static> Run<'_, T> {
     ///
     /// Every local dependency that the `T` needs must have been provided; one that is declared
     /// and not needed may be left out, and one that is not declared is refused. Releasing
-    /// happens also when the function panics. What the function returns is returned, unless a
-    /// release fails.
+    /// happens also when the function panics, and the library lets go of the `T` after its
+    /// release, as of a component. What the function returns is returned, unless a release
+    /// fails.
     ///
     /// A run that has asynchronous steps is refused: it is done with [`Run::run_async`].
     pub fn run<R>(self, function: impl FnOnce(&T) -> R) -> Result<R, Error> {
@@ -377,8 +378,10 @@ impl<T: ?Sized + Send + Sync + 'static> Run<'_, T> {
         }
         let (component, child) = finish(core.produce(self.locals))?;
         let result = function(&**unerase::<T>(&component));
+        // what the run produced is let go of after its release, like a component
+        let closed = child.close();
         drop(component);
-        child.close()?;
+        closed?;
         Ok(result)
     }
 
@@ -391,16 +394,16 @@ impl<T: ?Sized + Send + Sync + 'static> Run<'_, T> {
     ) -> Result<Fut::Output, Error> {
         let (component, child) = self.subcontext.core.produce(self.locals).await?;
         let shared = Arc::clone(unerase::<T>(&component));
+        let outcome = caught(async { function(shared).await }).await;
+        // what the run produced is let go of after its release, like a component
+        let released = child.inner().close_async().await;
         drop(component);
-        match caught(async { function(shared).await }).await {
+        match outcome {
             Ok(result) => {
-                closed(child.inner().close_async().await)?;
+                closed(released)?;
                 Ok(result)
             }
-            Err(panic) => {
-                let _ = child.inner().close_async().await;
-                resume_unwind(panic)
-            }
+            Err(panic) => resume_unwind(panic),
         }
     }
 }
