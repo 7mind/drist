@@ -661,7 +661,7 @@ fn a_waker_that_panics_does_not_keep_the_interrupt_from_the_launch() {
             .poll(&mut Context::from_waker(&panicking))
             .is_pending()
     );
-    assert!(std::panic::catch_unwind(|| interrupt.request()).is_err());
+    interrupt.request();
     assert!(launch.as_mut().poll(&mut idle).is_ready());
 }
 /// A future of a role that panics when it is dropped, after it completed or after it panicked.
@@ -859,4 +859,53 @@ fn declarations_of_one_role_that_disagree_are_refused_before_anything_is_made() 
     );
     run_async(&app, &["-u", "repo:prod", ":v"]).ok();
     j.expect(&["made prod", "async task prod"]);
+}
+
+/// A waker that reports that it was woken.
+struct Reports(Mutex<mpsc::Sender<()>>);
+
+impl std::task::Wake for Reports {
+    fn wake(self: std::sync::Arc<Self>) {
+        let _ = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .send(());
+    }
+}
+
+#[test]
+fn a_waker_that_panics_does_not_keep_the_other_wakers_from_being_woken() {
+    let interrupt = Interrupt::new();
+    let mut first = Box::pin(interrupt.requested());
+    let mut second = Box::pin(interrupt.requested());
+    let panicking = Waker::from(std::sync::Arc::new(PanickingWaker));
+    assert!(
+        first
+            .as_mut()
+            .poll(&mut Context::from_waker(&panicking))
+            .is_pending()
+    );
+    let (woken, wakes) = mpsc::channel();
+    let reporting = Waker::from(std::sync::Arc::new(Reports(Mutex::new(woken))));
+    assert!(
+        second
+            .as_mut()
+            .poll(&mut Context::from_waker(&reporting))
+            .is_pending()
+    );
+    let requester = interrupt.clone();
+    std::thread::spawn(move || requester.request())
+        .join()
+        .expect("the request returns although a waker panics");
+    assert_eq!(
+        wakes.recv_timeout(std::time::Duration::from_secs(10)),
+        Ok(())
+    );
+    assert!(
+        second
+            .as_mut()
+            .poll(&mut Context::from_waker(&reporting))
+            .is_ready()
+    );
 }

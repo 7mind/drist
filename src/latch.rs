@@ -2,6 +2,7 @@
 //! the launcher and of background workers are made of.
 
 use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Context, Poll, Waker};
@@ -34,7 +35,8 @@ impl Latch {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Sets the flag and wakes everything that waits. Returns whether this call set it.
+    /// Sets the flag and wakes everything that waits; a waker that panics does not keep the
+    /// others from being woken. Returns whether this call set it.
     pub fn set(&self) -> bool {
         let (wakers, followers) = {
             let mut state = self.lock();
@@ -47,13 +49,13 @@ impl Latch {
                 std::mem::take(&mut state.followers),
             )
         };
-        // wakers last: one that panics leaves the threads and the followers woken
         self.changed.notify_all();
         for follower in followers.iter().filter_map(Weak::upgrade) {
             follower.set();
         }
         for (_, waker) in wakers {
-            waker.wake();
+            // the panic of a waker belongs to its executor; the others are woken all the same
+            let _ = catch_unwind(AssertUnwindSafe(|| waker.wake()));
         }
         true
     }
