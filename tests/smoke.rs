@@ -412,3 +412,65 @@ fn the_asynchronous_calls_await_constructors_and_releases() {
     assert!(matches!(errors.0[0].failure, ReleaseFailure::NeedsAsync));
     assert!(journal.lines().is_empty());
 }
+
+/// A component that says when it is destroyed.
+struct Tracked {
+    name: &'static str,
+    journal: Journal,
+}
+
+impl Drop for Tracked {
+    fn drop(&mut self) {
+        self.journal.write(format!("drop {}", self.name));
+    }
+}
+
+// each holds what says when it is destroyed
+struct First(#[allow(dead_code)] Tracked);
+struct Second(#[allow(dead_code)] Tracked);
+struct Third(#[allow(dead_code)] Tracked);
+
+fn tracked(journal: &Journal, name: &'static str) -> Tracked {
+    Tracked {
+        name,
+        journal: journal.clone(),
+    }
+}
+
+fn release(journal: &Journal, name: &'static str) -> impl FnOnce() + Send + 'static {
+    let journal = journal.clone();
+    move || journal.write(format!("release {name}"))
+}
+
+#[test]
+fn a_locator_lets_go_of_a_component_after_its_release_and_before_what_it_was_made_from() {
+    let journal = Journal::new();
+    let (a, b, c) = (journal.clone(), journal.clone(), journal.clone());
+    // every component is made after the one before it and keeps no handle to it
+    let module = module![
+        make::<First>()
+            .from(move || Lifecycle::new(First(tracked(&a, "first")), release(&a, "first"))),
+        make::<Second>().from(move |_: &First| Lifecycle::new(
+            Second(tracked(&b, "second")),
+            release(&b, "second")
+        )),
+        make::<Third>().from(move |_: &Second| Third(tracked(&c, "third"))),
+    ];
+    let injector = Injector::new();
+    let plan = injector
+        .plan(&module, (), Roots::of::<Third>())
+        .expect("a plan");
+    let locator = injector.produce(&plan).expect("a locator");
+    assert!(journal.lines().is_empty());
+    locator.close().expect("the releases succeed");
+    assert_eq!(
+        journal.take(),
+        [
+            "drop third",
+            "release second",
+            "drop second",
+            "release first",
+            "drop first"
+        ]
+    );
+}
