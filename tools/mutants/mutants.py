@@ -259,13 +259,13 @@ entry('solver', 'verify: a more general partial activation is dropped in favour 
       '''            if subsumes(&e.cube, &cube) {
                 return; // nothing new''',
       '''            if subsumes(&cube, &e.cube) {
-                return; // nothing new''', SOLVER)
+                return; // nothing new''', [['--lib', 'solver::tests::requirements']])
 
 # Gore. The same sentence: what a new, more general one covers is dropped.
 entry('solver', 'verify: a partial activation that a new one covers is examined all the same',
       SOLVER_VERIFY_RS,
       '''            covering = covering || subsumes(&cube, &e.cube);
-''', '', SOLVER)
+''', '', [['--lib', 'solver::tests::requirements']])
 
 # Gore. "Several exclusions can forbid all of them only together ... without one nothing is
 # concluded".
@@ -664,7 +664,7 @@ entry('planner', 'scope: a local dependency is planned as an import', PLANNER_RS
 # Plan::undetermined is about the bindings of the plan: a subcontext's are in its subplan.
 entry('planner', 'scope: the undetermined bindings of a subcontext are those of the module', PLANNER_RS,
       '''            .filter(|&&b| self.keys[problem.bindings[b].key].0 == scope)''',
-      '''            .filter(|&&_b| true)''', SCOPES)
+      '''            .filter(|&&_b| true)''', SCOPES + [['--test', 'requirements_planner']])
 
 # modify: "The first parameter of the function receives the component as it is so far" -- it is
 # no dependency, else every modification would depend on its own key.
@@ -695,7 +695,7 @@ entry('planner', 'tags: the conditions of the bindings are dropped', PLANNER_RS,
 entry('planner', 'order: a key takes the place of its first binding, not of the selected one',
       PLANNER_RS,
       '''                    Some(definition) => self.position[definition],''',
-      '''                    Some(_) => self.first[key],''', PLANNER)
+      '''                    Some(_) => self.first[key],''', PLANNER + [['--test', 'requirements_planner']])
 
 # Plan::steps: the same sentence; the position decides, not the index of the key.
 entry('planner', 'order: among the ready steps the key that was met first comes first', PLANNER_RS,
@@ -764,7 +764,7 @@ entry('planner', 'activation: a choice the axis does not have is accepted', PLAN
 # DIKey::named: "An empty name is no name: the key is the unnamed one."
 entry('definitions', 'key: an empty name is a name', KEY_RS,
       '''        self.name = if name.is_empty() { None } else { Some(name) };''',
-      '''        self.name = Some(name);''', DEFINITIONS + [['--lib', 'key::']])
+      '''        self.name = Some(name);''', DEFINITIONS + [['--lib', 'key::']] + [['--test', 'requirements_definitions']])
 
 # DIKey: "a name that tells apart several components of one type".
 entry('definitions', 'key: the name does not tell keys apart', KEY_RS,
@@ -777,7 +777,7 @@ entry('definitions', 'key: the name does not tell keys apart', KEY_RS,
 entry('definitions', 'identity: the kind is not part of a definition', BINDING_RS,
       '''        a.kind == b.kind
             && a.key == b.key''',
-      '''        a.key == b.key''', DEFINITIONS)
+      '''        a.key == b.key''', DEFINITIONS + [['--test', 'requirements_definitions']])
 
 # The same sentence: the tags.
 entry('definitions', 'identity: the tags are not part of a definition', BINDING_RS,
@@ -800,7 +800,7 @@ entry('definitions', 'identity: two functions with the same parameters are one d
 entry('definitions', 'identity: two subcontexts with different modules are one definition',
       SUBCONTEXT_RS,
       '''            && self.module == other.module''',
-      '''            && true''', DEFINITIONS + [['--test', 'gore_subcontext']])
+      '''            && true''', DEFINITIONS + [['--test', 'gore_subcontext']] + [['--test', 'requirements_definitions']])
 
 # Binding: "An implementation without state, such as a function or a closure that captures
 # nothing, is the same wherever it is written".
@@ -921,7 +921,7 @@ entry('definitions', 'axis: an axis without choices is accepted', AXIS_RS,
       '''        if self.choices.is_empty() {
             out.push(''',
       '''        if false && self.choices.is_empty() {
-            out.push(''', AXES)
+            out.push(''', AXES + [['--test', 'requirements_definitions']])
 
 # parse_choices reads "axis:choice" separated by spaces or commas: a name with ':' or ',' could
 # not be read back.
@@ -1001,7 +1001,7 @@ entry('functoid', 'dependencies: a key is listed once per parameter', FUNCTOID_R
 # values of the first come from its parameters, which may repeat a key.
 entry('functoid', 'map2: the arguments are split at the number of distinct keys', FUNCTOID_RS,
       '''        let first = self.params.len();''',
-      '''        let first = self.dependencies().len();''', FUNCTOID)
+      '''        let first = self.dependencies().len();''', FUNCTOID + [['--test', 'requirements_definitions']])
 
 # Functoid::map2: "The result needs what both need."
 entry('functoid', 'map2: the result does not need what the second needs', FUNCTOID_RS,
@@ -1018,18 +1018,18 @@ entry('functoid', 'map2: the mistakes of the second are lost', FUNCTOID_RS,
 # computation.
 entry('functoid', 'map: a mapped functoid is the same definition as the one it maps', FUNCTOID_RS,
       '''            Identity::composed(&[&identity, &Identity::of_function::<G, _>(&call)], &call);''',
-      '''            Identity::composed(&[&identity], &call);''', FUNCTOID)
+      '''            Identity::composed(&[&identity], &call);''', FUNCTOID + [['--test', 'requirements_definitions']])
 
 # Binding: a part with state makes the composition one with state.
 entry('functoid', 'composition: a part with state is identified by the types of the others',
       FUNCTOID_RS,
       '''                Identity::Instance(_) => return Identity::of_allocation(allocation),''',
-      '''                Identity::Instance(_) => {}''', FUNCTOID)
+      '''                Identity::Instance(_) => {}''', FUNCTOID + [['--test', 'requirements_definitions']])
 
 # Make::from_resource: the release is part of the implementation of the binding.
 entry('functoid', 'resource: two releases of one acquisition are one definition', DSL_RS,
       '''        let identity = Identity::composed(&[&identity, &release_identity], &call);''',
-      '''        let identity = Identity::composed(&[&identity], &call);''', FUNCTOID)
+      '''        let identity = Identity::composed(&[&identity], &call);''', FUNCTOID + [['--test', 'requirements_definitions']])
 
 # Access::OrderOnly: "The component is made first and is not passed"; an added dependency is
 # told apart from a parameter.
@@ -1058,7 +1058,7 @@ entry('functoid', 'annotate_arg: an empty name is accepted', FUNCTOID_RS,
 # The same, for annotate_type.
 entry('functoid', 'annotate_type: an empty name is accepted', FUNCTOID_RS,
       '''        return Err(format!("annotate_type: {EMPTY_NAME}"));''',
-      '''        let _ = EMPTY_NAME;''', FUNCTOID)
+      '''        let _ = EMPTY_NAME;''', FUNCTOID + [['--test', 'requirements_definitions']])
 
 # Bound::annotate_type: "Makes the only unnamed parameter of the type T depend on a named
 # component".
@@ -1170,7 +1170,7 @@ entry('provisioning', 'run: a failed release is not reported', PRODUCE_RS,
 # Injector::run_async: the same, the releases awaited.
 entry('provisioning', 'run: a failed asynchronous release is not reported', PRODUCE_RS,
       '''                locator.close_async().await?;''',
-      '''                let _ = locator.close_async().await;''', ASYNC)
+      '''                let _ = locator.close_async().await;''', ASYNC + [['--test', 'requirements_runs']])
 
 # Locator: "closing it, or dropping it, releases what the constructors acquired and lets go of
 # the components, in the reverse order of construction."
@@ -1241,7 +1241,7 @@ entry('provisioning', 'locator: a closed parent is reported as a missing compone
       '''            if locator.is_closed() {
                 return true;
             }
-            at = None;''', PRODUCE)
+            at = None;''', PRODUCE + [['--test', 'requirements_runs']])
 
 # The same: closing marks the locator as closed for its children.
 entry('provisioning', 'locator: closing does not mark the locator as closed', LOCATOR_RS,
@@ -1278,7 +1278,7 @@ entry('provisioning', 'lifecycle: an asynchronous lifecycle does not make the pl
 entry('provisioning', 'resource: an asynchronous release does not make the binding asynchronous',
       DSL_RS,
       '''            is_async: X::ASYNC || Rel::ASYNC,''',
-      '''            is_async: X::ASYNC,''', ASYNC)
+      '''            is_async: X::ASYNC,''', ASYNC + [['--test', 'requirements_runs']])
 
 # Plan::is_async: "The plans of subcontexts do not count: a run of a subcontext is asked for on its
 # own".
@@ -1291,7 +1291,7 @@ entry('provisioning', 'plan: an asynchronous subcontext makes the plan asynchron
 # PanicError::message: "What was passed to panic!, if it was a text" -- a formatted text too.
 entry('provisioning', 'panic: a formatted panic message is lost', ERROR_RS,
       '''        } else if let Some(text) = payload.downcast_ref::<String>() {''',
-      '''        } else if let Some(text) = None::<&String> {''', PRODUCE + [['--test', 'fork']])
+      '''        } else if let Some(text) = None::<&String> {''', PRODUCE + [['--test', 'fork']] + [['--test', 'requirements_runs']])
 
 
 # ======================================================================================
@@ -1302,7 +1302,7 @@ entry('provisioning', 'panic: a formatted panic message is lost', ERROR_RS,
 # refused" (SubcontextError::Closed).
 entry('subcontext', 'run: a run after the locator was closed is accepted', SUBCONTEXT_RS,
       '''            Some(parent) if !parent.is_closed() => Ok(parent),''',
-      '''            Some(parent) => Ok(parent),''', SUBCONTEXT)
+      '''            Some(parent) => Ok(parent),''', SUBCONTEXT + [['--test', 'requirements_runs']])
 
 # Run::run: "one that is not declared is refused" (SubcontextError::NotLocal).
 entry('subcontext', 'run: a local dependency that is not declared is accepted', SUBCONTEXT_RS,
@@ -1345,7 +1345,7 @@ entry('subcontext', 'extract: what the extractor acquired is not released', SUBC
       '''                if let Some(release) = release {
                     child.inner().acquired(self.def.result.clone(), release);
                 }''',
-      '''                drop(release);''', SUBCONTEXT)
+      '''                drop(release);''', SUBCONTEXT + [['--test', 'requirements_runs']])
 
 # "A panic of a constructor is held back until everything acquired was released, asynchronous
 # releases awaited" -- the extractor of a run included.
@@ -1357,17 +1357,17 @@ entry('subcontext', 'extract: a panic of the extractor does not await the asynch
             }
         };''',
       '''            Err(panic) => resume_unwind(panic),
-        };''', SUBCONTEXT)
+        };''', SUBCONTEXT + [['--test', 'requirements_runs']])
 
 # Run::run: "What the function returns is returned, unless a release fails."
 entry('subcontext', 'run: a failed release of a run is not reported', SUBCONTEXT_RS,
       '''        child.close()?;''',
-      '''        let _ = child.close();''', SUBCONTEXT)
+      '''        let _ = child.close();''', SUBCONTEXT + [['--test', 'requirements_runs']])
 
 # Run::run_async: the same, the releases awaited.
 entry('subcontext', 'run: a failed asynchronous release of a run is not reported', SUBCONTEXT_RS,
       '''                closed(child.inner().close_async().await)?;''',
-      '''                let _ = closed(child.inner().close_async().await);''', SUBCONTEXT)
+      '''                let _ = closed(child.inner().close_async().await);''', SUBCONTEXT + [['--test', 'requirements_runs']])
 
 # Run::run_async: "what the function returns is awaited before the components of the run are
 # released" -- also when its future panics, the asynchronous releases are awaited.
@@ -1383,7 +1383,7 @@ entry('subcontext', 'run: a panic of the function of run_async does not await th
       '''            Err(panic) => resume_unwind(panic),
         }
     }
-}''', SUBCONTEXT)
+}''', SUBCONTEXT + [['--test', 'requirements_runs']])
 
 
 # ======================================================================================
