@@ -1045,8 +1045,8 @@ entry('functoid', 'map: a mapped functoid is the same definition as the one it m
 # composition one with state, so two compositions of the same part are two definitions.
 entry('functoid', 'composition: compositions of one part with state are one definition',
       FUNCTOID_RS,
-      '''            .any(|part| matches!(part, Identity::Instance(_)))''',
-      '''            .any(|part| false && matches!(part, Identity::Instance(_)))''', FUNCTOID + [['--test', 'requirements_definitions']])
+      '''                Identity::Instance(_) => return Identity::of_allocation(allocation),''',
+      '''                Identity::Instance(_) => {}''', FUNCTOID + [['--test', 'requirements_definitions']])
 
 # Make::from_resource: the release is part of the implementation of the binding.
 entry('functoid', 'resource: two releases of one acquisition are one definition', DSL_RS,
@@ -1390,9 +1390,9 @@ entry('subcontext', 'extract: a panic of the extractor does not await the asynch
 
 # Run::run: "What the function returns is returned, unless a release fails."
 entry('subcontext', 'run: a failed release of a run is not reported', SUBCONTEXT_RS,
-      '''        closed?;
+      '''        child.close()?;
         Ok(result)''',
-      '''        drop(closed);
+      '''        drop(child.close());
         Ok(result)''', SUBCONTEXT + [['--test', 'requirements_runs']])
 
 # Run::run_async: the same, the releases awaited.
@@ -2132,20 +2132,13 @@ entry('provisioning', 'produce: a plan with a local dependency that was not give
       [['--test', 'lifecycle']] + PRODUCE + SUBCONTEXT)
 
 # Binding: two composed functoids are one definition only if composed alike: the identity of a
-# composition records its structure, not a flat list of its parts.
+# composition records its structure (each composition and the number of its parts, before the
+# parts), not only the functions in their order.
 entry('functoid', 'composition: a composition is identified by the flat list of its parts',
       FUNCTOID_RS,
-      '''            Identity::Composed(composition, parts)''',
-      '''            Identity::Composed(
-                composition,
-                parts
-                    .into_iter()
-                    .flat_map(|part| match part {
-                        Identity::Composed(_, inner) => inner,
-                        other => vec![other],
-                    })
-                    .collect(),
-            )''', FUNCTOID)
+      '''        let mut structure = vec![Part::Composed(composition, parts.len())];''',
+      '''        let mut structure = vec![Part::Composed(composition, parts.len())];
+        structure.clear();''', FUNCTOID)
 
 # many: an element binding without the declaration of its set still makes the set.
 entry('definitions', 'sets: an element without the declaration of its set cannot assemble it',
@@ -2153,10 +2146,10 @@ entry('definitions', 'sets: an element without the declaration of its set cannot
       '''        draft.assemble = self.declaration.assemble;''',
       '''        let _ = self.declaration.assemble;''', DEFINITIONS + [['--test', 'lifecycle']])
 
-# Functoid::add_dependency: "A key that the functoid depends on already adds nothing."
+# Functoid::add_dependency: a dependency that was added before is not added again.
 entry('functoid', 'add_dependency: a dependency declared again is a second dependency', FUNCTOID_RS,
-      '''    if !params.iter().any(|param| param.key == key) {''',
-      '''    if true {''', FUNCTOID)
+      '''    if !params.iter().any(added) {''',
+      '''    if true || !params.iter().any(added) {''', FUNCTOID)
 
 # Report::failures: "The defects found, each once" -- each cycle is named in its own failure.
 entry('verify', 'failure: every cycle failure names the first cycle planning met', VERIFY_RS,
@@ -2188,26 +2181,36 @@ entry('definitions', 'activation: the text is sorted as text', AXIS_RS,
       '''    sorted.sort_by_key(|choice| (choice.axis.name, choice.name()));''',
       '''    sorted.sort_by_key(|choice| choice.to_string());''', AXES + [['--test', 'lifecycle']])
 
-# Run::run: what the run produced is let go of after its release, like a component.
+# Run::run: what a run extracted is kept by the locator of the run until its release ran, like a
+# component.
 entry('subcontext', 'extract: what a run extracted is let go of before its release', SUBCONTEXT_RS,
-      '''        let closed = child.close();
-        drop(component);''',
-      '''        drop(component);
-        let closed = child.close();''', SUBCONTEXT + [['--test', 'lifecycle'], ['--test', 'destructors']])
+      '''                    .held(self.def.result.clone(), Arc::clone(&value));''',
+      '''                    .held(self.def.result.clone(), Arc::new(()));''',
+      SUBCONTEXT + [['--test', 'lifecycle'], ['--test', 'destructors']])
 
 # Locator: a destructor that panics while the locator lets go of what it was given (preset, or
 # left by a failed step) is a release that failed.
 entry('provisioning', 'locator: a destructor that panics while the rest is let go of is not reported',
       LOCATOR_RS,
-      '''                drop(component);
-                Ok(())
-            });
-            if let Err(cause) = outcome {''',
-      '''                drop(component);
-                Ok(())
-            });
-            if let Some(Err(cause)) = Some(outcome).filter(|_| false) {''',
+      '''            if let Err(cause) = let_go_of(component) {''',
+      '''            if let Some(Err(cause)) = Some(let_go_of(component)).filter(|_| false) {''',
       [['--test', 'destructors']] + PRODUCE + SUBCONTEXT)
+
+# Run::run: the locator of the run is what lets go of the component that the run produced, in
+# its place among the releases; a destructor that panics there is a release that failed.
+entry('subcontext', 'run: what a run made outlives the locator of the run', SUBCONTEXT_RS,
+      '''        let result = function(&shared);
+        drop(shared);
+        child.close()?;''',
+      '''        let result = function(&shared);
+        child.close()?;
+        drop(shared);''', SUBCONTEXT + [['--test', 'destructors']])
+
+# Functoid::add_dependency: an added dependency is compared with the added ones only, since the
+# key of a parameter can still change (the component that a named modification modifies).
+entry('functoid', 'add_dependency: a dependency with the key of a parameter is not added', FUNCTOID_RS,
+      '''    let added = |param: &ParamInfo| param.access == Access::OrderOnly && param.key == key;''',
+      '''    let added = |param: &ParamInfo| param.key == key;''', FUNCTOID)
 
 # Subcontext::is_async: whether a run has to be awaited, counting the extracting function.
 entry('subcontext', 'is_async: an asynchronous extractor is not counted', SUBCONTEXT_RS,
