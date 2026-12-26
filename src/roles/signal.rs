@@ -173,7 +173,12 @@ impl ShutdownInitiator {
 
     /// Whether the application was asked to stop through this handle.
     pub fn is_initiated(&self) -> bool {
-        self.state.latch.is_set()
+        // the decision, not the latch: the latch is set after the first caller has decided
+        self.state
+            .decision
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .made
     }
 
     pub(crate) fn latch(&self) -> &Arc<Latch> {

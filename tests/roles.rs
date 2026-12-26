@@ -1135,6 +1135,54 @@ fn concurrent_calls_of_fail_count_once_and_drop_the_other_cause_outside_the_lock
 }
 
 #[test]
+fn every_caller_of_initiate_sees_the_application_initiated_when_it_returns() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const LAUNCHES: usize = 2000;
+    const CALLERS: usize = 2;
+    type Call = (ShutdownInitiator, Arc<AtomicUsize>);
+    let race = |(shutdown, gate): Call| {
+        gate.fetch_add(1, Ordering::SeqCst);
+        while gate.load(Ordering::SeqCst) < CALLERS {
+            std::hint::spin_loop();
+        }
+        shutdown.initiate();
+        shutdown.is_initiated()
+    };
+    let (calls, other_calls) = mpsc::channel::<Call>();
+    let (seen, sightings) = mpsc::channel();
+    let other_seen = seen.clone();
+    std::thread::spawn(move || {
+        for call in other_calls {
+            other_seen.send(race(call)).expect("the test waits");
+        }
+    });
+    let app = App::new(
+        "test",
+        module![make_task::<TestTask>(descriptor("t")).from(
+            move |shutdown: &ShutdownInitiator| {
+                let gate = Arc::new(AtomicUsize::new(0));
+                calls
+                    .send((shutdown.clone(), Arc::clone(&gate)))
+                    .expect("the other caller waits");
+                seen.send(race((shutdown.clone(), gate)))
+                    .expect("the test waits");
+                TestTask::new(&Journal::new(), "t")
+            }
+        )],
+    );
+    for launch in 0..LAUNCHES {
+        run(&app, &[":t"]).ok();
+        for caller in 0..CALLERS {
+            assert_eq!(
+                sightings.recv(),
+                Ok(true),
+                "launch {launch}, caller {caller}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_cause_given_to_fail_comes_last_whenever_it_was_given() {
     // a task that calls fail and then fails
     let app = App::new(
