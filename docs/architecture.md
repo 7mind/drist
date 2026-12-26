@@ -219,7 +219,8 @@ failed, loses its release. `Lifecycle::map` runs the release when its own functi
 `AsyncLifecycle::map` cannot.
 
 **Identity.** A function item or a closure that captures nothing has a type of size zero. Its
-identity is that type. A composition of such functions is identified by their types in order.
+identity is that type. A composition of such functions is identified by its structure: the
+operation (`map`, `map2`, a resource, a factory) and the identities of its parts in order.
 Anything else is identified by its instance: a closure that captures, a function pointer, a
 value given with `from_value` or `Functoid::pure`, and a composition with one such part. Two
 bindings are equal when they have the same kind, key, tags (in any order), annotations,

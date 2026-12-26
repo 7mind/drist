@@ -13,7 +13,9 @@ use crate::component::{
     erase,
 };
 use crate::factory::FactoryFn;
-use crate::functoid::{Access, FirstParam, Functoid, Identity, IntoFunctoid, Param, ParamInfo};
+use crate::functoid::{
+    Access, Composition, FirstParam, Functoid, Identity, IntoFunctoid, Param, ParamInfo,
+};
 use crate::key::DIKey;
 use crate::module::Module;
 use crate::set::Set;
@@ -343,7 +345,11 @@ impl<K: ?Sized + Send + Sync + 'static> Make<K> {
                 }
             }
         });
-        let identity = Identity::composed(&[&identity, &release_identity], &call);
+        let identity = Identity::composed(
+            Composition::Resource,
+            vec![identity, release_identity],
+            &call,
+        );
         let provider = Provider {
             params,
             name,

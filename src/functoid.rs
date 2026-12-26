@@ -175,17 +175,34 @@ impl fmt::Display for ParamInfo {
 /// What makes two functoids the same computation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Identity {
-    /// No state: the types of the functions involved, in the order of their composition. Every
-    /// function and every closure has a type of its own.
-    Stateless(Vec<TypeId>),
+    /// No state: the type of the function. Every function and every closure has a type of its
+    /// own.
+    Stateless(TypeId),
+    /// A composition of parts without state: how they were composed, and their identities in
+    /// the order of the composition.
+    Composed(Composition, Vec<Identity>),
     /// State: the address of the allocation that holds it, which nothing else has while the
     /// functoid lives.
     Instance(usize),
 }
 
+/// How a functoid was composed from others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Composition {
+    /// [`Functoid::map`]: the functoid, then the function.
+    Map,
+    /// [`Functoid::map2`]: the two functoids, then the function that combines them.
+    Map2,
+    /// [`Make::from_resource`](crate::Make::from_resource): the acquiring function, then the
+    /// release function.
+    Resource,
+    /// [`Make::from_factory`](crate::Make::from_factory): the function behind the factory.
+    Factory,
+}
+
 impl Identity {
     pub(crate) fn of_type<F: 'static>() -> Identity {
-        Identity::Stateless(vec![TypeId::of::<F>()])
+        Identity::Stateless(TypeId::of::<F>())
     }
 
     pub(crate) fn of_allocation<T: ?Sized>(allocation: &Arc<T>) -> Identity {
@@ -201,16 +218,21 @@ impl Identity {
         }
     }
 
-    /// The identity of a composition held in `allocation`.
-    pub(crate) fn composed<T: ?Sized>(parts: &[&Identity], allocation: &Arc<T>) -> Identity {
-        let mut types = Vec::new();
-        for part in parts {
-            match part {
-                Identity::Stateless(ts) => types.extend(ts.iter().copied()),
-                Identity::Instance(_) => return Identity::of_allocation(allocation),
-            }
+    /// The identity of a composition held in `allocation`: its structure when no part has
+    /// state.
+    pub(crate) fn composed<T: ?Sized>(
+        composition: Composition,
+        parts: Vec<Identity>,
+        allocation: &Arc<T>,
+    ) -> Identity {
+        if parts
+            .iter()
+            .any(|part| matches!(part, Identity::Instance(_)))
+        {
+            Identity::of_allocation(allocation)
+        } else {
+            Identity::Composed(composition, parts)
         }
-        Identity::Stateless(types)
     }
 }
 
@@ -319,8 +341,11 @@ impl<R: 'static> Functoid<R> {
             call,
         } = self;
         let call: Call<B> = Arc::new(move |args| g(call(args)));
-        let identity =
-            Identity::composed(&[&identity, &Identity::of_function::<G, _>(&call)], &call);
+        let identity = Identity::composed(
+            Composition::Map,
+            vec![identity, Identity::of_function::<G, _>(&call)],
+            &call,
+        );
         Functoid {
             params,
             name,
@@ -341,10 +366,11 @@ impl<R: 'static> Functoid<R> {
         let call: Call<C> =
             Arc::new(move |args| g(left(args.range(0, first)), right(args.range(first, total))));
         let identity = Identity::composed(
-            &[
-                &self.identity,
-                &other.identity,
-                &Identity::of_function::<G, _>(&call),
+            Composition::Map2,
+            vec![
+                self.identity,
+                other.identity,
+                Identity::of_function::<G, _>(&call),
             ],
             &call,
         );

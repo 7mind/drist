@@ -1,9 +1,8 @@
 //! Assisted injection: components that are functions which make a value on every call.
 
-use std::any::TypeId;
 use std::sync::Arc;
 
-use crate::functoid::{Args, Borrowable, Call, Functoid, Identity, Param, ParamInfo};
+use crate::functoid::{Args, Borrowable, Call, Composition, Functoid, Identity, Param, ParamInfo};
 use crate::key::short_function_name;
 
 /// A function that can stand behind the factory `K`, for [`Make::from_factory`](crate::Make::from_factory).
@@ -33,9 +32,6 @@ pub trait FactoryFn<K: ?Sized, P>: Sized {
     fn into_factory(self) -> Functoid<Arc<K>>;
 }
 
-/// Tells the identity of a factory from that of the function behind it.
-struct FactoryOf;
-
 macro_rules! factory {
     ([$($p:ident $i:tt),*] [$($a:ident $v:ident),+]) => {
         impl<F, R, $($p: Param,)* $($a: 'static),+>
@@ -48,13 +44,11 @@ macro_rules! factory {
         {
             fn into_factory(self) -> Functoid<Arc<dyn Fn($($a),+) -> R + Send + Sync>> {
                 let function = Arc::new(self);
-                let identity = match Identity::of_function::<F, _>(&function) {
-                    Identity::Stateless(mut types) => {
-                        types.push(TypeId::of::<FactoryOf>());
-                        Identity::Stateless(types)
-                    }
-                    instance => instance,
-                };
+                let identity = Identity::composed(
+                    Composition::Factory,
+                    vec![Identity::of_function::<F, _>(&function)],
+                    &function,
+                );
                 let call: Call<Arc<dyn Fn($($a),+) -> R + Send + Sync>> = Arc::new(move |args: Args<'_>| {
                     // the factory keeps what it needs for as long as it lives
                     let components = args.to_vec();

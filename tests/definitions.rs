@@ -303,6 +303,38 @@ fn what_tells_two_definitions_apart() {
     ));
 }
 
+fn one() -> Arc<u8> {
+    Arc::new(1)
+}
+fn twice(x: Arc<u8>) -> Arc<u8> {
+    Arc::new(*x * 2)
+}
+fn triple(x: Arc<u8>) -> u8 {
+    *x * 3
+}
+fn sum(x: Arc<u8>, y: u8) -> u8 {
+    *x + y
+}
+
+#[test]
+fn compositions_of_the_same_functions_are_the_same_only_if_composed_alike() {
+    let left = || Functoid::of(one).map(twice).map2(Functoid::of(triple), sum);
+    let right = || Functoid::of(one).map2(Functoid::of(twice).map(triple), sum);
+    let same = module![many::<u8>().add(left()), many::<u8>().add(left())];
+    assert_eq!(same.bindings().len(), 2, "{same}");
+    let different = module![
+        make::<u8>().from_value(5u8),
+        many::<u8>().add(left()).add(right())
+    ];
+    assert_eq!(different.bindings().len(), 4, "{different}");
+    let elements = drist::Injector::new()
+        .run(&different, (), |set: &Set<u8>| {
+            set.iter().map(|x| **x).collect::<Vec<u8>>()
+        })
+        .expect("a run");
+    assert_eq!(elements, [17, 31]);
+}
+
 #[test]
 fn composition_does_not_change_its_operands() {
     let a = stateless();
