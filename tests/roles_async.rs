@@ -518,3 +518,69 @@ fn errors_of_the_library_in_an_asynchronous_launch() {
         LaunchFailure::Library(Error::Planning(_))
     ));
 }
+
+/// A service whose start, or whose asynchronous stop, never ends.
+struct Pending {
+    in_start: bool,
+}
+
+impl AsyncService for Pending {
+    async fn start(&self, _: &EntrypointArgs) -> Result<AsyncStop, BoxError> {
+        if self.in_start {
+            std::future::pending::<()>().await;
+        }
+        Ok(AsyncStop::new(std::future::pending::<Result<(), BoxError>>))
+    }
+}
+
+#[test]
+fn dropping_the_future_of_a_launch_stops_the_services_that_all_roles_started() {
+    // the launch is dropped while :all-roles waits, starts a service, stops one, or stops those
+    // it started after a failure
+    for stage in ["wait", "start", "stop", "rollback"] {
+        let j = Journal::new();
+        let mut module = module![
+            bundled(),
+            resource(&j, "db", &[]),
+            service_role(&j, "s", &["db"]),
+        ];
+        if stage != "wait" {
+            module = module![
+                module,
+                make_async_service::<Pending>(descriptor("p")).from_value(Pending {
+                    in_start: stage == "start",
+                }),
+            ];
+        }
+        if stage == "rollback" {
+            module = module![
+                module,
+                make_service::<TestService>(descriptor("bad"))
+                    .from_value(TestService::new(&j, "bad").starting(|| Err("bad".into()))),
+            ];
+        }
+        let mut options = drist::roles::RunOptions::new()
+            .output(std::io::sink())
+            .log(std::io::sink());
+        if stage == "stop" {
+            options = options.exit_immediately();
+        }
+        {
+            let future = App::new("test", module).run_async(&[":all-roles"], options);
+            let mut future = pin!(future);
+            assert!(
+                future
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()))
+                    .is_pending(),
+                "{stage}"
+            );
+        }
+        let mut want = vec!["open db", "start s()"];
+        if stage == "rollback" {
+            want.push("start bad()");
+        }
+        want.extend(["stop s", "close db"]);
+        assert_eq!(j.list(), want, "{stage}");
+    }
+}

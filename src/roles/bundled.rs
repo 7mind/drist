@@ -11,7 +11,7 @@ use crate::module::Module;
 use crate::set::Set;
 
 use super::call::{
-    StopFn, Stopper, run_task_async, run_task_sync, start_service_async, start_service_sync,
+    Running, StopFn, run_task_async, run_task_sync, start_service_async, start_service_sync,
     stop_async, stop_sync,
 };
 use super::error::{RunAllError, RunAllFailure};
@@ -170,9 +170,11 @@ fn stop_all_sync(running: Vec<(String, StopFn)>) -> Vec<RunAllFailure> {
     failures
 }
 
-async fn stop_all_async(running: Vec<(String, Stopper)>) -> Vec<RunAllFailure> {
+/// Stops the services in reverse order. Those not stopped yet stay in `running`, which stops the
+/// synchronous ones if this future is dropped.
+async fn stop_all_async(mut running: Running) -> Vec<RunAllFailure> {
     let mut failures = Vec::new();
-    for (role, stop) in running.into_iter().rev() {
+    while let Some((role, stop)) = running.services.pop() {
         if let Err(cause) = stop_async(stop).await {
             failures.push(RunAllFailure::ServiceStopFailed { role, cause });
         }
@@ -206,10 +208,10 @@ impl DualService for RunAllRoles {
         args: &'a EntrypointArgs,
     ) -> RoleFuture<'a, Result<AsyncStop, BoxError>> {
         Box::pin(async move {
-            let mut running = Vec::new();
+            let mut running = Running::new();
             for entry in unique(&self.services, |e| &e.id) {
                 match start_service_async(&entry.service, args).await {
-                    Ok(Some(stop)) => running.push((entry.id.clone(), stop)),
+                    Ok(Some(stop)) => running.services.push((entry.id.clone(), stop)),
                     Ok(None) => {}
                     Err(cause) => {
                         let mut failures = vec![RunAllFailure::ServiceStartFailed {

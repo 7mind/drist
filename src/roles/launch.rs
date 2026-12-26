@@ -20,8 +20,8 @@ use super::activation::unset_axes;
 use super::app::{App, Launch, Sinks, stdout_colors};
 use super::bundled::{EntryTag, ServiceEntry, TaskEntry};
 use super::call::{
-    Stopper, run_task_async, run_task_sync, start_service_async, start_service_sync, stop_async,
-    stop_sync,
+    Running, Stopper, run_task_async, run_task_sync, start_service_async, start_service_sync,
+    stop_async, stop_sync,
 };
 use super::error::{LaunchError, LaunchFailure};
 use super::info::{RoleBinding, format_axes};
@@ -162,23 +162,6 @@ impl App {
     ) -> impl Future<Output = Result<(), LaunchError>> + Send + 'static {
         let args = args.iter().map(|a| a.as_ref().to_string()).collect();
         launch(self.clone(), args, options, Mode::Async)
-    }
-}
-
-/// The services that run, and what stops them. Dropped before they were stopped, as when the
-/// future of a launch is dropped, it stops those whose stops are synchronous.
-struct Running {
-    services: Vec<(String, Stopper)>,
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        while let Some((_, stopper)) = self.services.pop() {
-            if let Stopper::Sync(stop) = stopper {
-                // an abandoned launch has nowhere to report a failure
-                let _ = stop_sync(stop);
-            }
-        }
     }
 }
 
@@ -395,9 +378,7 @@ async fn run_roles(
     }
 
     log.info("Going to run services", &[("services", &services.len())]);
-    let mut running = Running {
-        services: Vec::new(),
-    };
+    let mut running = Running::new();
     let mut failure = None;
     for service in &services {
         if launch.interrupt.is_requested() {

@@ -55,6 +55,32 @@ pub(crate) enum Stopper {
     Async(AsyncStopFn),
 }
 
+/// The services that run, and what stops them, in the order of their start. Dropped before they
+/// were stopped, as when the future of a launch is dropped, it stops those whose stops are
+/// synchronous, in reverse order.
+pub(crate) struct Running {
+    pub services: Vec<(String, Stopper)>,
+}
+
+impl Running {
+    pub fn new() -> Running {
+        Running {
+            services: Vec::new(),
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        while let Some((_, stopper)) = self.services.pop() {
+            if let Stopper::Sync(stop) = stopper {
+                // an abandoned launch has nowhere to report a failure
+                let _ = stop_sync(stop);
+            }
+        }
+    }
+}
+
 pub(crate) fn run_task_sync(task: &TaskImpl, args: &EntrypointArgs) -> Result<(), BoxError> {
     match task {
         TaskImpl::Sync(task) => guarded(|| task.run(args)),
