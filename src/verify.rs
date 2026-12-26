@@ -175,7 +175,7 @@ impl Report {
         }
     }
 
-    fn refused(invalid: Vec<DefinitionError>, options: &Verify) -> Report {
+    pub(crate) fn refused(invalid: Vec<DefinitionError>, options: &Verify) -> Report {
         Report {
             invalid,
             failures: Vec::new(),

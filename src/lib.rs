@@ -20,6 +20,7 @@ mod module;
 mod plan;
 mod planner;
 mod produce;
+pub mod roles;
 mod set;
 pub(crate) mod solver;
 mod subcontext;
