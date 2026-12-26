@@ -874,38 +874,60 @@ impl std::task::Wake for Reports {
     }
 }
 
+/// What a waker panics with, whose destructor panics as well.
+struct PanickingPayload;
+
+impl Drop for PanickingPayload {
+    fn drop(&mut self) {
+        panic!("dropped to death");
+    }
+}
+
+struct PayloadPanickingWaker;
+
+impl std::task::Wake for PayloadPanickingWaker {
+    fn wake(self: std::sync::Arc<Self>) {
+        std::panic::panic_any(PanickingPayload);
+    }
+}
+
 #[test]
 fn a_waker_that_panics_does_not_keep_the_other_wakers_from_being_woken() {
-    let interrupt = Interrupt::new();
-    let mut first = Box::pin(interrupt.requested());
-    let mut second = Box::pin(interrupt.requested());
-    let panicking = Waker::from(std::sync::Arc::new(PanickingWaker));
-    assert!(
-        first
-            .as_mut()
-            .poll(&mut Context::from_waker(&panicking))
-            .is_pending()
-    );
-    let (woken, wakes) = mpsc::channel();
-    let reporting = Waker::from(std::sync::Arc::new(Reports(Mutex::new(woken))));
-    assert!(
-        second
-            .as_mut()
-            .poll(&mut Context::from_waker(&reporting))
-            .is_pending()
-    );
-    let requester = interrupt.clone();
-    std::thread::spawn(move || requester.request())
-        .join()
-        .expect("the request returns although a waker panics");
-    assert_eq!(
-        wakes.recv_timeout(std::time::Duration::from_secs(10)),
-        Ok(())
-    );
-    assert!(
-        second
-            .as_mut()
-            .poll(&mut Context::from_waker(&reporting))
-            .is_ready()
-    );
+    let panicking = [
+        Waker::from(std::sync::Arc::new(PanickingWaker)),
+        Waker::from(std::sync::Arc::new(PayloadPanickingWaker)),
+    ];
+    for panicking in panicking {
+        let interrupt = Interrupt::new();
+        let mut first = Box::pin(interrupt.requested());
+        let mut second = Box::pin(interrupt.requested());
+        assert!(
+            first
+                .as_mut()
+                .poll(&mut Context::from_waker(&panicking))
+                .is_pending()
+        );
+        let (woken, wakes) = mpsc::channel();
+        let reporting = Waker::from(std::sync::Arc::new(Reports(Mutex::new(woken))));
+        assert!(
+            second
+                .as_mut()
+                .poll(&mut Context::from_waker(&reporting))
+                .is_pending()
+        );
+        let requester = interrupt.clone();
+        std::thread::spawn(move || requester.request())
+            .join()
+            .expect("the request returns although a waker panics");
+        assert_eq!(
+            wakes.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(())
+        );
+        assert!(
+            second
+                .as_mut()
+                .poll(&mut Context::from_waker(&reporting))
+                .is_ready()
+        );
+    }
 }
