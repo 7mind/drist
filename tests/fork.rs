@@ -215,7 +215,9 @@ fn a_worker_whose_panic_carries_a_value_that_panics_when_dropped_has_finished() 
 struct AsksWhenDropped(Fiber);
 
 impl std::task::Wake for AsksWhenDropped {
-    fn wake(self: Arc<Self>) {}
+    fn wake(self: Arc<Self>) {
+        let _ = self.0.is_done();
+    }
 }
 
 impl Drop for AsksWhenDropped {
