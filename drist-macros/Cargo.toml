@@ -8,6 +8,18 @@ description = "The macros of drist: #[interface], #[derive(Axis)] and #[derive(C
 [lib]
 proc-macro = true
 
+[dependencies]
+proc-macro2 = { version = "1.0.112", default-features = false, features = ["proc-macro"] }
+quote = { version = "1.0.47", default-features = false, features = ["proc-macro"] }
+syn = { version = "3.0.10", default-features = false, features = [
+    "clone-impls",
+    "derive",
+    "full",
+    "parsing",
+    "printing",
+    "proc-macro",
+] }
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
