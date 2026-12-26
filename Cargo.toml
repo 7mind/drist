@@ -36,6 +36,18 @@ required-features = ["macros"]
 name = "roles_shop"
 required-features = ["macros"]
 
+[[example]]
+name = "tour"
+required-features = ["macros"]
+
+[[example]]
+name = "readme_roles"
+required-features = ["macros"]
+
+[[example]]
+name = "readme_activation"
+required-features = ["macros"]
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"

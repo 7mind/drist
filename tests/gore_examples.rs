@@ -1,7 +1,7 @@
 //! The examples of Gore's `example_test.go`, as tests of what they print.
 //!
-//! Not ported: `ExampleFork` and `ExampleFactory` (neither `Fork` nor `Factory` is in the
-//! library).
+//! `ExampleFork` and `ExampleFactory` have their counterparts in `tests/fork.rs` and
+//! `tests/factory.rs`.
 #![cfg(feature = "macros")]
 
 #[macro_use]
