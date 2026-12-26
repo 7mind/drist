@@ -169,6 +169,12 @@ pub enum ProvisioningFailure {
     },
     /// The parent locator was closed. Nothing was run.
     ParentClosed,
+    /// The plan has a local dependency of a subcontext, which only a run of the subcontext
+    /// gives. Nothing was run.
+    LocalNotGiven {
+        /// The key of the local dependency.
+        key: DIKey,
+    },
 }
 
 /// Reports that a plan could not be executed. Everything that had been acquired before the
@@ -219,6 +225,12 @@ impl fmt::Display for ProvisioningError {
                 )?;
             }
             ProvisioningFailure::ParentClosed => f.write_str("the parent locator is closed")?,
+            ProvisioningFailure::LocalNotGiven { key } => {
+                write!(
+                    f,
+                    "the plan needs the local dependency {key}, which only a run of its subcontext gives"
+                )?;
+            }
         }
         if !self.cleanup.is_empty() {
             let lines: Vec<String> = self.cleanup.iter().map(ReleaseError::to_string).collect();

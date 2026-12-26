@@ -160,6 +160,14 @@ pub(crate) async fn execute(
     if parent.as_ref().is_some_and(|parent| parent.is_closed()) {
         return Err(ProvisioningError::of(ProvisioningFailure::ParentClosed));
     }
+    // a local dependency is given by the caller of a run, never taken from a parent
+    for key in plan.of_kind(StepKind::Local) {
+        if !preset.iter().any(|(given, _)| *given == key) {
+            return Err(ProvisioningError::of(ProvisioningFailure::LocalNotGiven {
+                key,
+            }));
+        }
+    }
     // If the caller stops polling, dropping the locator releases what was acquired.
     let locator = Locator::new(Arc::new(LocatorInner::new(parent, plan.clone(), preset)));
     // before anything is acquired
@@ -289,7 +297,9 @@ impl Injector {
     ///
     /// A plan with asynchronous steps ([`Plan::is_async`]) is refused before anything runs; it
     /// is executed with [`Injector::produce_async`]. The keys the plan imports must be in the
-    /// parent locator of the injector.
+    /// parent locator of the injector. A plan with local dependencies, such as the plan of a
+    /// run of a subcontext ([`Step::subplan`](crate::Step::subplan)), is refused before
+    /// anything runs: only a run of the subcontext gives its local dependencies.
     pub fn produce(&self, plan: &Plan) -> Result<Locator, ProvisioningError> {
         refuse_asynchronous(plan)?;
         finish(execute(plan, self.parent.clone(), Vec::new()))

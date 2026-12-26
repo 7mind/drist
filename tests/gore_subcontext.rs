@@ -894,3 +894,34 @@ fn a_later_extract_with_replaces_a_faulty_one() {
     ];
     assert_eq!(replaced.validate(), Ok(()));
 }
+
+#[test]
+fn the_plan_of_a_run_produced_directly_is_refused_for_its_local_dependency() {
+    let app = module![
+        make_subcontext::<usize>(module![make::<usize>().from(|text: &String| text.len())])
+            .local::<String>()
+    ];
+    let plan = Injector::new()
+        .plan(&app, (), Roots::of::<Subcontext<usize>>())
+        .expect("a plan");
+    let run = plan.steps()[0].subplan().expect("the plan of a run");
+    let parent = Injector::new()
+        .produce(
+            &Injector::new()
+                .plan(
+                    &module![make::<String>().from_value("parent".to_string())],
+                    (),
+                    Roots::of::<String>(),
+                )
+                .expect("a plan"),
+        )
+        .expect("a locator");
+    // neither alone nor with a parent that has a component of the key
+    for injector in [Injector::new(), Injector::inherit(&parent)] {
+        let failure = injector.produce(run).map(|_| ()).map_err(|e| e.failure);
+        assert!(
+            matches!(&failure, Err(ProvisioningFailure::LocalNotGiven { key }) if *key == DIKey::of::<String>()),
+            "{failure:?}"
+        );
+    }
+}
