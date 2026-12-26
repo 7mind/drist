@@ -323,6 +323,51 @@ fn verify_cycles() {
     assert_eq!(choice_names(r.unused[0].tags()), ["repo:dummy"]);
 }
 
+#[test]
+fn verify_names_each_cycle_in_its_own_failure() {
+    let module = module![
+        bind("a", &["b"]),
+        bind("b", &["a"]),
+        bind("c", &["c"]),
+        bind("d", &["e"]),
+        bind("e", &["d"]),
+    ];
+    let r = Injector::new().verify(&module, Roots::keys_of([s("a"), s("c"), s("e")]));
+    let mut cycles: Vec<BTreeSet<String>> = r
+        .failures
+        .iter()
+        .map(|f| {
+            assert_eq!(f.issue.kind, IssueKind::DependencyCycle, "{f}");
+            f.issue.cycle.iter().map(|key| key.to_string()).collect()
+        })
+        .collect();
+    cycles.sort();
+    let expected: Vec<BTreeSet<String>> =
+        [vec![s("a"), s("b")], vec![s("c")], vec![s("d"), s("e")]]
+            .iter()
+            .map(|keys| keys.iter().map(|key| key.to_string()).collect())
+            .collect();
+    assert_eq!(cycles, expected, "report:\n{r}");
+    // two cycles through one key
+    let shared = module![bind("a", &["b", "c"]), bind("b", &["a"]), bind("c", &["a"])];
+    let r = Injector::new().verify(&shared, s("a"));
+    let mut cycles: Vec<Vec<String>> = r
+        .failures
+        .iter()
+        .map(|f| {
+            let mut keys: Vec<String> = f.issue.cycle.iter().map(|key| key.to_string()).collect();
+            keys.sort();
+            keys
+        })
+        .collect();
+    cycles.sort();
+    assert_eq!(
+        cycles,
+        [[s("a"), s("b")], [s("a"), s("c")]].map(|keys| keys.map(|key| key.to_string()).to_vec()),
+        "report:\n{r}"
+    );
+}
+
 #[derive(Clone, Copy)]
 struct BadChoice(usize);
 impl Axis for BadChoice {

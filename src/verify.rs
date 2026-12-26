@@ -349,6 +349,12 @@ pub(crate) fn verify(
     }
 }
 
+/// Whether two lists of keys are the same cycle, possibly starting at different keys.
+fn same_cycle(a: &[usize], b: &[usize]) -> bool {
+    a.len() == b.len()
+        && (a.is_empty() || (0..a.len()).any(|shift| a[shift..].iter().chain(&a[..shift]).eq(b)))
+}
+
 /// Plans under the example of a finding and returns the issue as planning reports it there,
 /// with the path from a root and the bindings concerned.
 fn counterexample_issue(compiled: &CompiledModule, finding: &solver::Finding) -> Issue {
@@ -358,20 +364,23 @@ fn counterexample_issue(compiled: &CompiledModule, finding: &solver::Finding) ->
         .unwrap_or_else(|error| {
             panic!("drist: internal error: the verifier gave an invalid example: {error}")
         });
-    let mut cycle = None;
     for issue in &solution.issues {
         if issue.kind != finding.issue.kind {
             continue;
         }
-        if issue.kind == solver::IssueKind::Cycle {
-            // planning may close the same circle at another key, or meet another circle first
-            cycle.get_or_insert(issue);
-        } else if issue.key == finding.issue.key && issue.bindings == finding.issue.bindings {
+        let same = if issue.kind == solver::IssueKind::Cycle {
+            // planning may close the same circle at another key
+            same_cycle(&issue.cycle, &finding.issue.cycle)
+        } else {
+            issue.key == finding.issue.key && issue.bindings == finding.issue.bindings
+        };
+        if same {
             return compiled.issue(&solution, issue);
         }
     }
-    if let Some(issue) = cycle {
-        return compiled.issue(&solution, issue);
+    if finding.issue.kind == solver::IssueKind::Cycle {
+        // planning met another circle first and did not walk this one
+        return compiled.issue(&solution, &finding.issue);
     }
     // not reached if the verifier is right: planning under its example fails as it says
     panic!(
