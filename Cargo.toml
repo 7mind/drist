@@ -1,0 +1,23 @@
+[workspace]
+members = ["."]
+resolver = "3"
+
+[package]
+name = "drist"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Dependency Resolution & Injection, Statically Typed: distage for Rust"
+readme = "README.md"
+keywords = ["dependency-injection", "di", "distage", "ioc"]
+categories = ["rust-patterns"]
+
+[dependencies]
+
+[dev-dependencies]
+# reads the recorded corpora under tests/corpus
+flate2 = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"

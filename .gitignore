@@ -1,0 +1,8 @@
+/target/
+.codegraph/
+# agent harness state
+/.pi/
+# throwaway experiments and debug scripts: local only, never committed
+/debug/
+# drafts and working notes: local only, never committed
+/docs/drafts/
