@@ -82,6 +82,9 @@ pub struct Bind {
     /// (axis, choice)
     pub tags: Vec<(String, String)>,
     pub deps: Vec<String>,
+    /// For an element that is the component of another key: that key, and whether the element
+    /// is weak.
+    pub reference: Option<(String, bool)>,
 }
 
 /// A partial assignment of axes, by name.
@@ -134,9 +137,12 @@ impl Model {
         }
         for b in &self.binds {
             let tags: Vec<String> = b.tags.iter().map(|(a, v)| format!("{a}:{v}")).collect();
+            let kind = match &b.reference {
+                None => format!("{:?}", b.kind),
+                Some((target, weak)) => format!("{} {target}", if *weak { "WEAK" } else { "REF" }),
+            };
             out.push_str(&format!(
-                "{:?} {} {} {} {}\n",
-                b.kind,
+                "{kind} {} {} {} {}\n",
                 b.id,
                 b.key,
                 if tags.is_empty() {
@@ -160,7 +166,8 @@ impl Model {
 /// for a set, named after the key of the model.
 pub struct Built {
     pub module: Module,
-    /// The binding of the module behind every binding of the model, with its id.
+    /// The binding of the module behind every binding of the model, with its id; an element
+    /// that refers to another key has the id `ref:<key>` or `weak:<key>`.
     pub ids: Vec<(Binding, String)>,
     pub axes: BTreeMap<String, AxisInfo>,
     /// How often a constructor or a modification ran.
@@ -273,16 +280,23 @@ pub fn build(model: &Model) -> Built {
                     0,
                 )
             }
-            BindKind::Element => (
-                many::<String>()
-                    .named(b.key.as_str())
-                    .add(made)
-                    .tagged(tags)
-                    .into_bindings(),
-                1,
-            ),
+            BindKind::Element => {
+                let set = many::<String>().named(b.key.as_str());
+                let set = match &b.reference {
+                    None => set.add(made),
+                    Some((target, false)) => set.add_ref_named::<String, _>(target.as_str()),
+                    Some((target, true)) => set.weak_named::<String, _>(target.as_str()),
+                };
+                (set.tagged(tags).into_bindings(), 1)
+            }
         };
-        built.ids.push((bindings[at].clone(), b.id.clone()));
+        // an element that refers to another key is known by what it refers to
+        let id = match &b.reference {
+            None => b.id.clone(),
+            Some((target, false)) => format!("ref:{target}"),
+            Some((target, true)) => format!("weak:{target}"),
+        };
+        built.ids.push((bindings[at].clone(), id));
         module = module.with(bindings);
     }
     built.module = module;
@@ -363,6 +377,7 @@ pub fn parse_corpus(text: &str) -> Corpus {
                         key: f[2].to_string(),
                         tags: points(f[3]),
                         deps: list(f[4]),
+                        reference: None,
                     }),
                     ("SETEL", 6) if f[1] == f[2] => model.add(Bind {
                         id: f[1].to_string(),
@@ -370,6 +385,16 @@ pub fn parse_corpus(text: &str) -> Corpus {
                         key: f[3].to_string(),
                         tags: points(f[4]),
                         deps: list(f[5]),
+                        reference: None,
+                    }),
+                    // the component of another key, weak or not, as an element
+                    ("REF" | "WEAK", 5) => model.add(Bind {
+                        id: f[1].to_string(),
+                        kind: BindKind::Element,
+                        key: f[3].to_string(),
+                        tags: points(f[4]),
+                        deps: Vec::new(),
+                        reference: Some((f[2].to_string(), kind == "WEAK")),
                     }),
                     ("ROOTS", 2) => model.roots = list(f[1]),
                     ("ACT", 3) => {
@@ -504,6 +529,7 @@ pub fn generate(r: &mut Rng, id: &str, o: &GenOptions) -> Model {
                     key: name(i),
                     tags: tags(r, 0.35),
                     deps: deps(r, i),
+                    reference: None,
                 };
                 model.add(bind);
             }
@@ -514,6 +540,7 @@ pub fn generate(r: &mut Rng, id: &str, o: &GenOptions) -> Model {
                 key: name(i),
                 tags: Vec::new(),
                 deps: deps(r, i),
+                reference: None,
             };
             model.add(bind);
             let mut drawn = 0;
@@ -525,6 +552,7 @@ pub fn generate(r: &mut Rng, id: &str, o: &GenOptions) -> Model {
                     key: name(i),
                     tags: tags(r, 0.45),
                     deps: deps(r, i),
+                    reference: None,
                 };
                 model.add(bind);
             }
@@ -537,6 +565,7 @@ pub fn generate(r: &mut Rng, id: &str, o: &GenOptions) -> Model {
                     key: name(i),
                     tags: tags(r, 0.3),
                     deps: deps(r, i),
+                    reference: None,
                 };
                 model.add(bind);
             }
@@ -550,6 +579,7 @@ pub fn generate(r: &mut Rng, id: &str, o: &GenOptions) -> Model {
                     key: name(i),
                     tags: tags(r, 0.45),
                     deps: deps(r, i),
+                    reference: None,
                 };
                 model.add(bind);
             }

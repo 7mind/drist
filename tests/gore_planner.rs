@@ -20,14 +20,13 @@ use support::{Repo, World};
 
 // ---- the recorded answers of Scala distage, through the public interface ----
 
-const CORPUS: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/tests/corpus/distage-1.2.25.txt.gz"
-);
+const CORPUS: &str = "distage-1.2.25.txt.gz";
+const REFERENCES_CORPUS: &str = "distage-1.2.25-references.txt.gz";
 const MIN_CASES: usize = 50_000;
 
-fn corpus_text() -> String {
-    let file = std::fs::File::open(CORPUS).expect("the corpus is part of the repository");
+fn corpus_text(name: &str) -> String {
+    let path = format!("{}/tests/corpus/{name}", env!("CARGO_MANIFEST_DIR"));
+    let file = std::fs::File::open(path).expect("the corpus is part of the repository");
     let mut text = String::new();
     flate2::read::GzDecoder::new(file)
         .read_to_string(&mut text)
@@ -42,6 +41,7 @@ fn everything(model: &Model, built: &Built) -> Locator {
     for b in &model.binds {
         names.insert(b.key.clone());
         names.extend(b.deps.iter().cloned());
+        names.extend(b.reference.iter().map(|(target, _)| target.clone()));
     }
     names.extend(model.roots.iter().cloned());
     let mut module = Module::new();
@@ -129,7 +129,18 @@ fn upstream_module_wide_failure(model: &Model, activation: &NamedActivation) -> 
 /// modifications. No constructor may run.
 #[test]
 fn corpus_through_the_public_api() {
-    let corpus = models::parse_corpus(&corpus_text());
+    replay(CORPUS);
+}
+
+/// The same for sets whose elements are references to other keys, weak and not; the Go port
+/// replays these through its solver only.
+#[test]
+fn references_corpus_through_the_public_api() {
+    replay(REFERENCES_CORPUS);
+}
+
+fn replay(name: &str) {
+    let corpus = models::parse_corpus(&corpus_text(name));
     assert!(
         corpus.cases.len() >= MIN_CASES,
         "the corpus has only {} cases",
@@ -174,7 +185,7 @@ fn corpus_through_the_public_api() {
         );
     }
     println!(
-        "{} cases of {} models: {agree} agree with upstream, {module_wide} differ only by upstream's module-wide check",
+        "{name}: {} cases of {} models: {agree} agree with upstream, {module_wide} differ only by upstream's module-wide check",
         corpus.cases.len(),
         corpus.models.len()
     );
