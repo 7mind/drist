@@ -9,6 +9,7 @@ use std::task::{Context, Poll, Waker};
 
 use crate::cli::EntrypointArgs;
 use crate::error::Error;
+use crate::latch::{Latch, LatchFuture};
 use crate::locator::Locator;
 use crate::plan::{Plan, StepKind};
 use crate::planner::Roots;
@@ -26,7 +27,7 @@ use super::error::{LaunchError, LaunchFailure};
 use super::info::{RoleBinding, format_axes};
 use super::output::Output;
 use super::role::{Runner, ServiceImpl, TaskImpl};
-use super::signal::{Interrupt, Latch, LatchFuture};
+use super::signal::Interrupt;
 
 /// How [`App::run`] and [`App::run_async`] run: where they write, whether they wait for a
 /// request to stop, and the request to stop of the caller.

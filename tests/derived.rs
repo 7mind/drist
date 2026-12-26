@@ -1,5 +1,6 @@
 //! The macros and the injector together: a derived component is built from the components of its
 //! fields, under the choice of a derived axis.
+#![cfg(feature = "macros")]
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

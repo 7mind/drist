@@ -1,5 +1,6 @@
 //! The macros: `#[drist::interface]`, `#[derive(Axis)]` and `#[derive(Component)]`, used as an
 //! application uses them.
+#![cfg(feature = "macros")]
 
 use std::sync;
 use std::sync::Arc;
