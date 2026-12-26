@@ -1,7 +1,38 @@
-//! drist: Dependency Resolution & Injection, Statically Typed.
+//! drist: Dependency Resolution & Injection, Statically Typed. A port of
+//! [distage](https://izumi.7mind.io/distage/), the dependency injection library of the Scala
+//! project Izumi, to Rust.
 //!
-//! A port of [distage](https://izumi.7mind.io/distage/), the dependency injection library of the
-//! Scala project Izumi, to Rust.
+//! A [`Module`] describes every way to assemble an application: bindings say how a component is
+//! made and under which choices of an [`Axis`] they apply. An [`Injector`] plans the components
+//! that the roots need under an activation, without running a constructor, then constructs them
+//! into a [`Locator`] and releases them in reverse order. [`Injector::verify`] decides whether
+//! every activation gives a plan.
+//!
+//! ```
+//! use drist::{Axis, Injector, Roots, make, module};
+//!
+//! #[derive(Clone, Copy, Axis)]
+//! enum Mode { Live, Test }
+//!
+//! struct Clock { now: u64 }
+//! struct Greeter { text: String }
+//!
+//! let app = module![
+//!     make::<Clock>().tagged(Mode::Live).from(|| Clock { now: 1_700_000_000 }),
+//!     make::<Clock>().tagged(Mode::Test).from(|| Clock { now: 0 }),
+//!     make::<Greeter>().from(|clock: &Clock| Greeter { text: format!("hello at {}", clock.now) }),
+//! ];
+//!
+//! let injector = Injector::new();
+//! injector.verify(&app, Roots::of::<Greeter>()).into_result()?;
+//! let text = injector.run(&app, Mode::Test, |greeter: &Greeter| greeter.text.clone())?;
+//! assert_eq!(text, "hello at 0");
+//! # Ok::<(), drist::Error>(())
+//! ```
+//!
+//! The README of the repository introduces every feature; `docs/` holds the specification of
+//! the selection of bindings, the role launcher ([`roles`]), the design decisions and the
+//! architecture.
 
 // lets the code that the macros generate, which names `::drist`, work inside this crate too
 extern crate self as drist;
