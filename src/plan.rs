@@ -188,7 +188,8 @@ impl Plan {
     ///
     /// Such a plan is executed with [`Injector::produce_async`](crate::Injector::produce_async).
     /// The plans of subcontexts do not count: a run of a subcontext is asked for on its own,
-    /// and [`Subcontext::plan`](crate::Subcontext::plan) tells whether it has to be awaited.
+    /// and [`Subcontext::is_async`](crate::Subcontext::is_async) tells whether it has to be
+    /// awaited.
     pub fn is_async(&self) -> bool {
         !self.async_steps().is_empty()
     }

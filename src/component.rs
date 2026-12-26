@@ -172,12 +172,20 @@ impl<E: Into<BoxError> + 'static> ReleaseResult for Result<(), E> {
 /// # let _ = connect().into_value().dsn;
 /// ```
 ///
+/// A `Lifecycle` that is dropped before it became a component runs its release: when a
+/// constructor fails or panics after it acquired something, nothing is left behind.
+/// [`Lifecycle::into_value`] takes the value out without releasing.
+///
 /// For a release function that takes the component, [`Make::from_resource`](crate::Make::from_resource)
 /// is shorter. A release that must be awaited makes an [`AsyncLifecycle`].
 pub struct Lifecycle<T> {
-    value: T,
+    /// `None` only while the lifecycle is being taken apart.
+    value: Option<T>,
     release: Option<Box<dyn FnOnce() -> Result<(), BoxError> + Send>>,
 }
+
+/// The parts of a [`Lifecycle`]: the value, and what releases it.
+pub(crate) type LifecycleParts<T> = (T, Option<Box<dyn FnOnce() -> Result<(), BoxError> + Send>>);
 
 impl<T> Lifecycle<T> {
     /// The value, and the function that releases it. The function returns nothing or a
@@ -187,7 +195,7 @@ impl<T> Lifecycle<T> {
         release: impl FnOnce() -> R + Send + 'static,
     ) -> Lifecycle<T> {
         Lifecycle {
-            value,
+            value: Some(value),
             release: Some(Box::new(move || release().into_result())),
         }
     }
@@ -195,36 +203,46 @@ impl<T> Lifecycle<T> {
     /// A value with nothing to release.
     pub fn pure(value: T) -> Lifecycle<T> {
         Lifecycle {
-            value,
+            value: Some(value),
             release: None,
         }
     }
 
+    fn take_value(&mut self) -> T {
+        self.value
+            .take()
+            .expect("invariant: a lifecycle holds its value until it is taken apart")
+    }
+
+    /// Takes the lifecycle apart; the drop that follows releases nothing.
+    pub(crate) fn into_parts(mut self) -> LifecycleParts<T> {
+        (self.take_value(), self.release.take())
+    }
+
     /// The value, without its release: the caller takes over what the release would have done.
     pub fn into_value(self) -> T {
-        self.value
+        self.into_parts().0
     }
 
     /// The same resource with another value: the release stays. If the function panics, the
     /// release runs before the panic continues.
-    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Lifecycle<U> {
-        let mut guard = ReleaseOnUnwind(self.release);
-        let value = f(self.value);
+    pub fn map<U>(mut self, f: impl FnOnce(T) -> U) -> Lifecycle<U> {
+        let value = self.take_value();
+        // while the function runs, `self` still owns the release and runs it when it is dropped
+        let mapped = f(value);
         Lifecycle {
-            value,
-            release: guard.0.take(),
+            value: Some(mapped),
+            release: self.release.take(),
         }
     }
 }
 
-/// Runs a release when it is dropped: what holds it is unwinding, and nothing else will.
-struct ReleaseOnUnwind(Option<Box<dyn FnOnce() -> Result<(), BoxError> + Send>>);
-
-impl Drop for ReleaseOnUnwind {
+impl<T> Drop for Lifecycle<T> {
     fn drop(&mut self) {
-        if let Some(release) = self.0.take() {
-            // what the release returns has nowhere to go while a panic is under way
-            let _ = release();
+        if let Some(release) = self.release.take() {
+            // The value never became a component, so nothing will ask for this release again.
+            // What it returns has nowhere to go, and a panic of it must not meet another.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(release));
         }
     }
 }
@@ -234,6 +252,9 @@ impl Drop for ReleaseOnUnwind {
 /// A component that is bound to an `AsyncLifecycle` makes its plan asynchronous: it is produced
 /// with [`Injector::produce_async`](crate::Injector::produce_async) and its locator is closed
 /// with [`Locator::close_async`](crate::Locator::close_async).
+///
+/// Unlike a [`Lifecycle`], an `AsyncLifecycle` that is dropped before it became a component
+/// loses its release: a release that must be awaited cannot run in a destructor.
 pub struct AsyncLifecycle<T> {
     value: T,
     release: Box<dyn FnOnce() -> BoxFuture<Result<(), BoxError>> + Send>,
@@ -322,9 +343,11 @@ impl<K: ?Sized + Send + Sync + 'static, X: IntoShared<K, M>, M> Outcome<K, Manag
 {
     const ASYNC: bool = false;
     fn settle(self) -> Settled<K> {
+        // the lifecycle owns its release until the value has become the component
+        let (value, release) = self.map(IntoShared::into_shared).into_parts();
         Settled::Ready(Ok(Made {
-            value: self.value.into_shared(),
-            release: self.release.map(Release::Sync),
+            value,
+            release: release.map(Release::Sync),
         }))
     }
 }

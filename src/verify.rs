@@ -315,29 +315,27 @@ pub(crate) fn verify(
             regions: finding.regions,
         })
         .collect();
-    // bindings that a failure names are not listed a second time
-    let named: Vec<usize> = verdict
+    // A module can serve several subcontexts, and a function that builds a module can be called
+    // for each of them: the same definition is then in the problem several times. It is unused
+    // if it is selected in none of its places, and it is not listed when a failure names it.
+    let of = |indices: &mut dyn Iterator<Item = usize>| -> Vec<&Binding> {
+        indices.map(|index| &compiled.bindings[index]).collect()
+    };
+    let named = of(&mut verdict
         .findings
         .iter()
-        .flat_map(|f| f.issue.bindings.iter().copied())
-        .collect();
-    // One module can serve several subcontexts, and then a binding is in the problem several
-    // times: it is unused if it is selected in none of them.
-    let used: Vec<&Binding> = verdict
+        .flat_map(|f| f.issue.bindings.iter().copied()));
+    let used = of(&mut verdict
         .used
         .iter()
         .enumerate()
         .filter(|(_, used)| **used)
-        .map(|(b, _)| &compiled.bindings[b])
-        .collect();
+        .map(|(index, _)| index));
     let mut unused: Vec<Binding> = Vec::new();
     for &index in &verdict.unused {
         let binding = &compiled.bindings[index];
-        let same = |other: &&Binding| Arc::ptr_eq(&binding.0, &other.0);
-        if !named.contains(&index)
-            && !used.iter().any(same)
-            && !unused.iter().any(|listed| same(&listed))
-        {
+        let known = named.iter().chain(&used).any(|other| *other == binding);
+        if !known && !unused.contains(binding) {
             unused.push(binding.clone());
         }
     }

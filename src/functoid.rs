@@ -104,7 +104,8 @@ pub enum Access {
 /// constructor that wants a copy takes `&T` and clones.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be a parameter of a constructor",
-    note = "a parameter is `&T` or `Arc<T>`: a borrow of the component of type `T`, or a shared handle to it"
+    note = "a parameter is `&T` or `Arc<T>`: a borrow of the component of type `T`, or a shared handle to it",
+    note = "nothing is passed by value, because a component is shared: to own a copy, take `&T` and clone it"
 )]
 pub trait Param {
     /// The type of the key the parameter depends on.
