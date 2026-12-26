@@ -5,24 +5,59 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 /// How long a test waits for an answer of the example before it fails.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// The binary of the example, which `cargo test` builds next to the directory of this test.
+/// The directory of the profile that cargo builds into for its default profile.
+const DEFAULT_PROFILE_DIR: &str = "debug";
+/// The directory of the profile that `--release` selects.
+const RELEASE_PROFILE_DIR: &str = "release";
+
+/// The binary of the example, built once per test process with the cargo that runs the tests, in
+/// the profile of this test.
 fn shop() -> PathBuf {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT.get_or_init(build_shop).clone()
+}
+
+fn build_shop() -> PathBuf {
     let test = std::env::current_exe().expect("the path of the test binary");
     let profile = test
         .parent()
         .and_then(|deps| deps.parent())
         .expect("the test binary is in target/<profile>/deps");
+    let profile_dir = profile
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("the directory of the profile has a name");
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut build = Command::new(cargo);
+    build.current_dir(env!("CARGO_MANIFEST_DIR")).args([
+        "build",
+        "--quiet",
+        "--example",
+        "roles_shop",
+    ]);
+    match profile_dir {
+        DEFAULT_PROFILE_DIR => {}
+        RELEASE_PROFILE_DIR => {
+            build.arg("--release");
+        }
+        other => {
+            build.args(["--profile", other]);
+        }
+    }
+    let status = build.status().expect("cargo runs");
+    assert!(status.success(), "building the example failed: {status}");
     let shop = profile
         .join("examples")
         .join(format!("roles_shop{}", std::env::consts::EXE_SUFFIX));
     assert!(
         shop.exists(),
-        "{} is missing: the examples are built by `cargo test` without a target filter",
+        "{} is missing after the build",
         shop.display()
     );
     shop
