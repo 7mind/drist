@@ -294,9 +294,16 @@ impl Binding {
         self.0.provider.as_ref().is_some_and(|p| p.is_async)
     }
 
-    /// The value of type `A` that was attached to the definition with `annotated`, if any.
+    /// The first value of type `A` that was attached to the definition with `annotated`, if
+    /// any.
     pub fn annotation<A: Any>(&self) -> Option<&A> {
-        self.0.annotations.iter().find_map(Annotation::get::<A>)
+        self.annotations::<A>().next()
+    }
+
+    /// The values of type `A` that were attached to the definition with `annotated`, in the
+    /// order in which they were attached.
+    pub fn annotations<A: Any>(&self) -> impl Iterator<Item = &A> {
+        self.0.annotations.iter().filter_map(Annotation::get::<A>)
     }
 
     /// The module and the local dependencies of the binding of a subcontext; `None` for every

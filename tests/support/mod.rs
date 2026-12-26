@@ -116,3 +116,6 @@ impl Journal {
         std::mem::take(&mut *self.lines.lock().expect("the journal is not poisoned"))
     }
 }
+
+pub mod gore;
+pub mod models;

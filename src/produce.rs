@@ -1,6 +1,8 @@
 //! The injector, and the execution of plans.
 
-use std::future::Future;
+use std::any::Any;
+use std::future::{Future, poll_fn};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
@@ -35,6 +37,21 @@ pub(crate) fn finish<F: Future>(future: F) -> F::Output {
             panic!("drist: internal error: a plan without asynchronous steps had to wait")
         }
     }
+}
+
+/// Awaits a future so that its panic is returned instead of unwinding. The caller releases what
+/// was acquired, awaiting the asynchronous releases, and lets the panic continue with
+/// [`resume_unwind`].
+pub(crate) async fn caught<F: Future>(future: F) -> Result<F::Output, Box<dyn Any + Send>> {
+    let mut future = pin!(future);
+    poll_fn(
+        |context| match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(context))) {
+            Ok(Poll::Ready(output)) => Poll::Ready(Ok(output)),
+            Ok(Poll::Pending) => Poll::Pending,
+            Err(panic) => Poll::Ready(Err(panic)),
+        },
+    )
+    .await
 }
 
 /// Resolves the arguments of a call: the component of every parameter, in order. `so_far` is
@@ -143,8 +160,7 @@ pub(crate) async fn execute(
     if parent.as_ref().is_some_and(|parent| parent.is_closed()) {
         return Err(ProvisioningError::of(ProvisioningFailure::ParentClosed));
     }
-    // If the caller stops polling, or a constructor panics, dropping the locator releases what
-    // was acquired.
+    // If the caller stops polling, dropping the locator releases what was acquired.
     let locator = Locator::new(Arc::new(LocatorInner::new(parent, plan.clone(), preset)));
     // before anything is acquired
     for key in plan.imports() {
@@ -155,9 +171,18 @@ pub(crate) async fn execute(
         }
     }
     for step in plan.steps() {
-        if let Err(mut error) = run_step(locator.inner(), step).await {
-            error.cleanup = locator.inner().close_async().await;
-            return Err(error);
+        match caught(run_step(locator.inner(), step)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(mut error)) => {
+                error.cleanup = locator.inner().close_async().await;
+                return Err(error);
+            }
+            Err(panic) => {
+                // The releases run before the panic continues; what they report has nowhere to
+                // go.
+                let _ = locator.inner().close_async().await;
+                resume_unwind(panic);
+            }
         }
     }
     Ok(locator)
@@ -272,9 +297,10 @@ impl Injector {
 
     /// Executes a plan that may have asynchronous steps; see [`Injector::produce`].
     ///
-    /// The steps run one after another. The future needs no particular runtime. When it is
-    /// dropped before it is ready, what was acquired so far is released as by dropping a
-    /// locator: asynchronous releases do not run.
+    /// The steps run one after another. The future needs no particular runtime. A failure and
+    /// a panic of a constructor release what was acquired, awaiting the asynchronous releases.
+    /// When the future is dropped before it is ready, what was acquired so far is released as
+    /// by dropping a locator: asynchronous releases do not run.
     pub async fn produce_async(&self, plan: &Plan) -> Result<Locator, ProvisioningError> {
         execute(plan, self.parent.clone(), Vec::new()).await
     }
@@ -347,9 +373,16 @@ impl Injector {
     {
         let (plan, params) = self.plan_for(module, activation, &function)?;
         let locator = self.produce_async(&plan).await?;
-        let result = call_with(&locator, &params, function).await;
-        locator.close_async().await?;
-        Ok(result)
+        match caught(async { call_with(&locator, &params, function).await }).await {
+            Ok(result) => {
+                locator.close_async().await?;
+                Ok(result)
+            }
+            Err(panic) => {
+                let _ = locator.inner().close_async().await;
+                resume_unwind(panic)
+            }
+        }
     }
 
     /// Decides, without constructing anything, whether the module gives a valid plan for the

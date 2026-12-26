@@ -107,14 +107,27 @@ impl LocatorInner {
             .collect()
     }
 
-    /// Takes what is to be undone; `None` when the locator was closed before.
-    fn begin_close(&self) -> Option<Vec<Undo>> {
-        if self.closed.swap(true, Ordering::SeqCst) {
-            return None;
+    /// Whether this locator or one of its parents was closed.
+    fn any_closed(&self) -> bool {
+        let mut at = Some(self);
+        while let Some(locator) = at {
+            if locator.is_closed() {
+                return true;
+            }
+            at = locator.parent.as_deref();
         }
-        Some(std::mem::take(
-            &mut *self.undo.lock().unwrap_or_else(PoisonError::into_inner),
-        ))
+        false
+    }
+
+    /// Takes the next thing to undo, the latest first. Closing takes one entry at a time, so
+    /// that a close that is abandoned halfway, because its future was dropped, leaves the rest
+    /// to the close that follows it.
+    fn next_undo(&self) -> Option<Undo> {
+        self.closed.store(true, Ordering::SeqCst);
+        self.undo
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop()
     }
 
     fn let_go(&self, key: &DIKey) -> Result<(), BoxError> {
@@ -144,10 +157,7 @@ impl LocatorInner {
     /// run here and is reported.
     pub fn close_sync(&self) -> Vec<ReleaseError> {
         let mut errors = Vec::new();
-        let Some(undo) = self.begin_close() else {
-            return errors;
-        };
-        for entry in undo.into_iter().rev() {
+        while let Some(entry) = self.next_undo() {
             let (key, outcome) = match entry {
                 Undo::Made(key) => {
                     let outcome = self.let_go(&key);
@@ -167,13 +177,11 @@ impl LocatorInner {
     }
 
     /// Releases everything in the reverse order of acquisition, awaiting the asynchronous
-    /// releases.
+    /// releases. If the future is dropped before it ends, the release that was being awaited
+    /// is abandoned and the rest is left to the next close, which the drop of the locator is.
     pub async fn close_async(&self) -> Vec<ReleaseError> {
         let mut errors = Vec::new();
-        let Some(undo) = self.begin_close() else {
-            return errors;
-        };
-        for entry in undo.into_iter().rev() {
+        while let Some(entry) = self.next_undo() {
             let (key, outcome) = match entry {
                 Undo::Made(key) => {
                     let outcome = self.let_go(&key);
@@ -250,12 +258,13 @@ impl Locator {
     }
 
     pub(crate) fn lookup(&self, key: &DIKey) -> Result<Erased, LookupError> {
-        if self.inner.is_closed() {
-            return Err(LookupError::Closed);
-        }
-        self.inner
-            .find(key)
-            .ok_or_else(|| LookupError::NoInstance(key.clone()))
+        self.inner.find(key).ok_or_else(|| {
+            if self.inner.any_closed() {
+                LookupError::Closed
+            } else {
+                LookupError::NoInstance(key.clone())
+            }
+        })
     }
 
     /// The component of the unnamed key of `T`: one that this locator made or one of its

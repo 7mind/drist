@@ -31,14 +31,16 @@ impl DIKey {
         }
     }
 
-    /// The key of the type `T` with a name.
+    /// The key of the type `T` with a name. An empty name is no name: the key is the unnamed
+    /// one.
     pub fn named<T: ?Sized + 'static>(name: impl Into<Arc<str>>) -> DIKey {
         DIKey::of::<T>().with_name(name)
     }
 
-    /// The key of the same type with the given name.
+    /// The key of the same type with the given name; with an empty name, the unnamed key.
     pub fn with_name(mut self, name: impl Into<Arc<str>>) -> DIKey {
-        self.name = Some(name.into());
+        let name = name.into();
+        self.name = if name.is_empty() { None } else { Some(name) };
         self
     }
 

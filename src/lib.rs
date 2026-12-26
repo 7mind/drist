@@ -12,6 +12,7 @@ pub mod cli;
 mod component;
 mod dsl;
 mod error;
+mod factory;
 mod functoid;
 mod issue;
 mod key;
@@ -24,6 +25,8 @@ pub mod roles;
 mod set;
 pub(crate) mod solver;
 mod subcontext;
+#[cfg(test)]
+mod tests;
 mod verify;
 
 pub use axis::{Activation, Axis, AxisInfo, Choice, ChoiceParseError, IntoChoices, parse_choices};
@@ -40,6 +43,7 @@ pub use error::{
     DefinitionError, DefinitionErrors, Error, LookupError, PanicError, ProvisioningError,
     ProvisioningFailure, ReleaseError, ReleaseErrors, ReleaseFailure, SubcontextError,
 };
+pub use factory::FactoryFn;
 pub use functoid::{
     Access, Borrowable, FirstParam, Functoid, Inject, IntoFunctoid, Param, ParamInfo,
 };

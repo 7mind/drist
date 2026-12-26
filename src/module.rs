@@ -163,11 +163,16 @@ impl Module {
     }
 
     /// The axes that the bindings of the module, and of the modules of its subcontexts, are
-    /// tagged with, in the order of their first occurrence.
+    /// tagged with, in the order of their first occurrence. An axis that is declared wrongly
+    /// (it has no choices, say) is reported by [`Module::validate`] and is not listed.
     pub fn axes(&self) -> Vec<AxisInfo> {
         let mut space = AxisSpace::default();
         self.definition_errors(&mut space);
-        space.axes
+        space
+            .axes
+            .into_iter()
+            .filter(|axis| !space.faulty.contains(axis))
+            .collect()
     }
 
     /// Reports the mistakes in the definitions of the module and of the modules of its

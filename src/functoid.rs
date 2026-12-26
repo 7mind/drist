@@ -21,7 +21,17 @@ impl<'a> Args<'a> {
     }
 
     fn component<K: ?Sized + Send + Sync + 'static>(self, index: usize) -> &'a Arc<K> {
-        unerase::<K>(&self.values[index])
+        unerase::<K>(self.erased(index))
+    }
+
+    /// The components, to keep.
+    pub(crate) fn to_vec(self) -> Vec<Erased> {
+        self.values.to_vec()
+    }
+
+    /// The component of the parameter at `index`, without its type.
+    pub(crate) fn erased(self, index: usize) -> &'a Erased {
+        &self.values[index]
     }
 
     pub(crate) fn range(self, from: usize, to: usize) -> Args<'a> {
@@ -203,7 +213,7 @@ impl Identity {
     }
 }
 
-type Call<R> = Arc<dyn for<'a> Fn(Args<'a>) -> R + Send + Sync>;
+pub(crate) type Call<R> = Arc<dyn for<'a> Fn(Args<'a>) -> R + Send + Sync>;
 
 /// A computation of an `R` together with the list of components it needs.
 ///
@@ -282,6 +292,12 @@ impl<R: 'static> Functoid<R> {
     /// The keys the functoid needs, each once, in the order of their first occurrence.
     pub fn dependencies(&self) -> Vec<DIKey> {
         unique_keys(self.params.iter().map(|p| p.key.clone()))
+    }
+
+    /// The mistakes that were made while the functoid was composed, such as a parameter
+    /// position it does not have. A module that holds the functoid reports them.
+    pub fn defects(&self) -> &[String] {
+        &self.defects
     }
 
     /// What the functoid is made of, for plans and messages: the name of the function.
@@ -363,7 +379,9 @@ impl<R: 'static> Functoid<R> {
         self.add_dependency_key(DIKey::named::<T>(name))
     }
 
-    pub(crate) fn add_dependency_key(mut self, key: DIKey) -> Functoid<R> {
+    /// Declares a further dependency on the component of a key; see
+    /// [`Functoid::add_dependency`].
+    pub fn add_dependency_key(mut self, key: DIKey) -> Functoid<R> {
         // the added parameter has a slot among the arguments that the function never reads
         let passed = self.params.len();
         let inner = self.call;
@@ -453,12 +471,18 @@ where
     functoid
 }
 
+/// Naming a parameter with nothing is more likely a mistake than a wish for the unnamed key.
+const EMPTY_NAME: &str = "the name of a dependency must not be empty";
+
 pub(crate) fn annotate_arg(
     function: &str,
     params: &mut [ParamInfo],
     index: usize,
     name: Arc<str>,
 ) -> Result<(), String> {
+    if name.is_empty() {
+        return Err(format!("annotate_arg: {EMPTY_NAME}"));
+    }
     let count = params.len();
     match params.get_mut(index) {
         Some(param) if param.access != Access::OrderOnly => {
@@ -481,6 +505,9 @@ pub(crate) fn annotate_type(
     wanted: DIKey,
     name: Arc<str>,
 ) -> Result<(), String> {
+    if name.is_empty() {
+        return Err(format!("annotate_type: {EMPTY_NAME}"));
+    }
     let matching: Vec<usize> = params
         .iter()
         .enumerate()
@@ -525,7 +552,8 @@ pub(crate) fn unique_keys(keys: impl IntoIterator<Item = DIKey>) -> Vec<DIKey> {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be called with components",
     note = "a function or closure of up to 16 parameters is expected, each `&T` or `Arc<T>`; annotate the parameter types of a closure",
-    note = "a `&dyn Trait` parameter needs its trait to be marked with #[drist::interface]"
+    note = "a `&dyn Trait` parameter needs its trait to be marked with #[drist::interface]",
+    note = "a trait object behind a type alias (`type Alias = dyn Trait;`) cannot be borrowed as `&Alias`: write `&dyn Trait`, or take `Arc<Alias>`"
 )]
 pub trait Inject<R, P>: Sized {
     #[doc(hidden)]
@@ -547,7 +575,8 @@ pub trait Inject<R, P>: Sized {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a constructor",
     note = "a constructor is a function or a closure of up to 16 parameters, each `&T` or `Arc<T>`, that is `Send + Sync + 'static`; annotate the parameter types of a closure",
-    note = "a `&dyn Trait` parameter needs its trait to be marked with #[drist::interface]; an `async` constructor takes `Arc<T>` parameters only"
+    note = "a `&dyn Trait` parameter needs its trait to be marked with #[drist::interface]; an `async` constructor takes `Arc<T>` parameters only",
+    note = "a trait object behind a type alias (`type Alias = dyn Trait;`) cannot be borrowed as `&Alias`: write `&dyn Trait`, or take `Arc<Alias>`"
 )]
 pub trait IntoFunctoid<R, P>: Sized {
     /// The functoid of the function.

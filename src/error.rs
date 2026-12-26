@@ -248,7 +248,8 @@ pub enum LookupError {
     /// The locator has no component for the key. A locator holds what its plan needed for its
     /// roots; a binding that no root reached made no component.
     NoInstance(DIKey),
-    /// The locator was closed.
+    /// The component is gone: a parent of the locator, from which it would have come, was
+    /// closed before the locator.
     Closed,
 }
 
@@ -256,7 +257,7 @@ impl fmt::Display for LookupError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LookupError::NoInstance(key) => write!(f, "no component for the key {key}"),
-            LookupError::Closed => f.write_str("the locator is closed"),
+            LookupError::Closed => f.write_str("a parent of the locator is closed"),
         }
     }
 }

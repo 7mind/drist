@@ -12,6 +12,7 @@ use crate::component::{
     Acquired, AcquiredSettled, Component, IntoShared, KeyMarker, Outcome, ReleaseFn, ReleaseHandle,
     erase,
 };
+use crate::factory::FactoryFn;
 use crate::functoid::{Access, FirstParam, Functoid, Identity, IntoFunctoid, Param, ParamInfo};
 use crate::key::DIKey;
 use crate::module::Module;
@@ -145,6 +146,15 @@ pub struct Make<K: ?Sized> {
     key: KeyMarker<K>,
 }
 
+impl<K: ?Sized> Clone for Make<K> {
+    fn clone(&self) -> Make<K> {
+        Make {
+            draft: self.draft.clone(),
+            key: self.key,
+        }
+    }
+}
+
 /// Starts the binding of the component of type `K`:
 ///
 /// ```
@@ -221,6 +231,47 @@ impl<K: ?Sized + Send + Sync + 'static> Make<K> {
         let functoid = constructor.into_functoid();
         let defects = functoid.defects.clone();
         self.bound(Provider::of::<K, R, M>(functoid), defects)
+    }
+
+    /// Binds the key, a function type, to a factory: a function that makes a new value on
+    /// every call. This is assisted injection: whoever calls the factory supplies its
+    /// arguments, and everything else the function needs is a dependency of the factory, taken
+    /// from the object graph once, when the factory is made.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use drist::{make, module, Injector};
+    ///
+    /// struct Greeter { greeting: String }
+    /// struct Letter { text: String }
+    ///
+    /// impl Letter {
+    ///     fn new(greeter: &Greeter, recipient: String) -> Letter {
+    ///         Letter { text: format!("{}, {recipient}!", greeter.greeting) }
+    ///     }
+    /// }
+    ///
+    /// type LetterWriter = dyn Fn(String) -> Letter + Send + Sync;
+    ///
+    /// let app = module![
+    ///     make::<Greeter>().from(|| Greeter { greeting: "Hello".to_string() }),
+    ///     make::<LetterWriter>().from_factory(Letter::new),
+    /// ];
+    ///
+    /// let text = Injector::new().run(&app, (), |write: Arc<LetterWriter>| write("Ada".to_string()).text)?;
+    /// assert_eq!(text, "Hello, Ada!");
+    /// # Ok::<(), drist::Error>(())
+    /// ```
+    ///
+    /// The function takes its dependencies first and the arguments of the factory last
+    /// ([`FactoryFn`]). What a factory makes belongs to its caller: the locator neither shares
+    /// nor releases it. A factory whose arguments are borrowed, or that needs more than the
+    /// function type can say, is an ordinary constructor that returns a closure.
+    pub fn from_factory<F, P>(self, constructor: F) -> Bound<K>
+    where
+        F: FactoryFn<K, P>,
+    {
+        self.from(constructor.into_factory())
     }
 
     /// Binds the key to a value that exists already. Every locator receives the same value.
@@ -419,7 +470,8 @@ impl<K: ?Sized + Send + Sync + 'static> Bound<K> {
         self.add_dependency_key(DIKey::named::<T>(name))
     }
 
-    fn add_dependency_key(mut self, key: DIKey) -> Bound<K> {
+    /// Declares a further dependency on the component of a key; see [`Bound::add_dependency`].
+    pub fn add_dependency_key(mut self, key: DIKey) -> Bound<K> {
         if let Some(provider) = &mut self.draft.provider {
             provider.add_dependency(key);
         }
@@ -815,6 +867,37 @@ impl<K: ?Sized + Send + Sync + 'static> Modification<K> {
         self.draft.tags.extend(choices.into_choices());
         self
     }
+
+    /// Attaches a value to the definition, which planning ignores and
+    /// [`Binding::annotation`] reads back.
+    pub fn annotated<A: Any + PartialEq + Send + Sync>(mut self, value: A) -> Modification<K> {
+        self.draft.annotations.push(Annotation::new(value));
+        self
+    }
+
+    /// Declares a further dependency: the component of `T` is made before the modification is
+    /// applied and is not passed to it.
+    pub fn add_dependency<T: ?Sized + Send + Sync + 'static>(self) -> Modification<K> {
+        self.add_dependency_key(DIKey::of::<T>())
+    }
+
+    /// Declares a further dependency on a named component; see
+    /// [`Modification::add_dependency`].
+    pub fn add_dependency_named<T: ?Sized + Send + Sync + 'static>(
+        self,
+        name: impl Into<Arc<str>>,
+    ) -> Modification<K> {
+        self.add_dependency_key(DIKey::named::<T>(name))
+    }
+
+    /// Declares a further dependency on the component of a key; see
+    /// [`Modification::add_dependency`].
+    pub fn add_dependency_key(mut self, key: DIKey) -> Modification<K> {
+        if let Some(provider) = &mut self.draft.provider {
+            provider.add_dependency(key);
+        }
+        self
+    }
 }
 
 impl<K: ?Sized> IntoBindings for Modification<K> {
@@ -836,6 +919,8 @@ impl<K: ?Sized> IntoBindings for Modification<K> {
 pub struct MakeSubcontext<T: ?Sized> {
     draft: Draft,
     def: SubcontextDef,
+    /// What is wrong with the extracting function; a later one replaces it with its mistakes.
+    extract_defects: Vec<String>,
     result: KeyMarker<T>,
 }
 
@@ -844,6 +929,7 @@ impl<T: ?Sized> Clone for MakeSubcontext<T> {
         MakeSubcontext {
             draft: self.draft.clone(),
             def: self.def.clone(),
+            extract_defects: self.extract_defects.clone(),
             result: self.result,
         }
     }
@@ -885,6 +971,7 @@ pub fn make_subcontext<T: ?Sized + Send + Sync + 'static>(
     MakeSubcontext {
         draft: Draft::new(DIKey::of::<Subcontext<T>>(), BindingKind::Make, origin),
         def,
+        extract_defects: Vec::new(),
         result: KeyMarker::new(),
     }
 }
@@ -929,12 +1016,11 @@ impl<T: ?Sized + Send + Sync + 'static> MakeSubcontext<T> {
         R: Outcome<T, M> + 'static,
     {
         let functoid = extractor.into_functoid();
-        self.draft.defects.extend(
-            functoid
-                .defects
-                .iter()
-                .map(|d| format!("extract_with: {d}")),
-        );
+        self.extract_defects = functoid
+            .defects
+            .iter()
+            .map(|d| format!("extract_with: {d}"))
+            .collect();
         self.def.extract = Some(Provider::of::<T, R, M>(functoid));
         self
     }
@@ -943,6 +1029,7 @@ impl<T: ?Sized + Send + Sync + 'static> MakeSubcontext<T> {
 impl<T: ?Sized> IntoBindings for MakeSubcontext<T> {
     fn into_bindings(self) -> Vec<Binding> {
         let mut draft = self.draft;
+        draft.defects.extend(self.extract_defects);
         draft.sub = Some(self.def);
         vec![draft.seal()]
     }

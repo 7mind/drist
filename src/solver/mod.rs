@@ -10,7 +10,7 @@ mod solve;
 mod verify;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use problem::{Activation, Binding, Compiled, Kind, Point, Problem};
 // what only the tests of the solver use

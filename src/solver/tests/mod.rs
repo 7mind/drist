@@ -1,9 +1,10 @@
-mod conformance;
+// the generated models and the corpora also serve the tests of the planner
+pub(crate) mod conformance;
 mod depth;
 mod gore_corpus;
 mod notation;
 mod solve_test;
-mod support;
+pub(crate) mod support;
 mod upstream_corpus;
 mod verify_test;
 
