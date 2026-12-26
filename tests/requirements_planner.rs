@@ -1,0 +1,61 @@
+//! Requirements of plans that no other test held: the place of a step, and which plan reports a
+//! binding selected on an open axis.
+
+use drist::{Activation, Axis, DIKey, Injector, Roots, Subcontext, make, make_subcontext, module};
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Fast,
+    Slow,
+}
+
+impl Axis for Mode {
+    const NAME: &'static str = "mode";
+    const CHOICES: &'static [&'static str] = &["fast", "slow"];
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+struct First;
+struct Second;
+
+#[test]
+fn a_step_takes_the_place_of_the_selected_binding() {
+    let app = module![
+        make::<First>().tagged(Mode::Fast).from(|| First),
+        make::<Second>().from(|| Second),
+        make::<First>().from(|| First),
+    ];
+    let roots = Roots::of::<First>().and::<Second>();
+    let order = |activation: Activation| -> Vec<DIKey> {
+        let plan = Injector::new()
+            .plan(&app, activation, roots.clone())
+            .expect("the module plans");
+        plan.steps().iter().map(|step| step.key().clone()).collect()
+    };
+    // the default of First is defined after Second, the binding for fast before it
+    assert_eq!(
+        order(Activation::of(Mode::Slow)),
+        [DIKey::of::<Second>(), DIKey::of::<First>()]
+    );
+    assert_eq!(
+        order(Activation::of(Mode::Fast)),
+        [DIKey::of::<First>(), DIKey::of::<Second>()]
+    );
+}
+
+#[test]
+fn a_binding_of_a_subcontext_selected_on_an_open_axis_is_reported_by_its_plan() {
+    let per_run = module![make::<First>().tagged(Mode::Fast).from(|| First)];
+    let app = module![make_subcontext::<First>(per_run)];
+    let plan = Injector::new()
+        .plan(&app, (), Roots::of::<Subcontext<First>>())
+        .expect("the module plans");
+    assert!(plan.undetermined().is_empty(), "{plan}");
+    let subplan = plan
+        .step(&DIKey::of::<Subcontext<First>>())
+        .and_then(|step| step.subplan())
+        .expect("the step of the subcontext has the plan of a run");
+    assert_eq!(subplan.undetermined().len(), 1, "{subplan}");
+}

@@ -198,6 +198,11 @@ mod tests {
 
     /// How many `Borrowable` impls the expansion has.
     fn borrowable_impls(arguments: TokenStream, item: TokenStream) -> usize {
+        impls_of("Borrowable", arguments, item)
+    }
+
+    /// How many impls of the trait with this last path segment the expansion has.
+    fn impls_of(trait_name: &str, arguments: TokenStream, item: TokenStream) -> usize {
         let expanded = expand(arguments, item).expect("the trait is accepted");
         let file: syn::File = syn::parse2(expanded).expect("the expansion is a list of items");
         file.items
@@ -207,10 +212,27 @@ mod tests {
                     .trait_
                     .as_ref()
                     .and_then(|(path, _)| path.segments.last())
-                    .is_some_and(|segment| segment.ident == "Borrowable"),
+                    .is_some_and(|segment| segment.ident == trait_name),
                 _ => false,
             })
             .count()
+    }
+
+    // "Any implementation of the trait can then be bound to the key `dyn Trait` and to the key
+    // `dyn Trait + Send + Sync`", whether or not the trait object is borrowable.
+    #[test]
+    fn both_trait_objects_are_interfaces() {
+        for item in [
+            quote!(
+                trait A: Send + Sync {}
+            ),
+            quote!(
+                trait A {}
+            ),
+        ] {
+            let text = item.to_string();
+            assert_eq!(impls_of("Interface", quote!(), item), 2, "{text}");
+        }
     }
 
     #[test]
