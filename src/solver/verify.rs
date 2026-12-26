@@ -64,6 +64,7 @@ pub struct Verdict {
 
 impl Verdict {
     /// Reports whether verification finished and found no failure.
+    #[cfg(test)]
     pub fn ok(&self) -> bool {
         !self.incomplete && self.findings.is_empty()
     }

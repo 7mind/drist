@@ -3,9 +3,6 @@
 //! A port of [distage](https://izumi.7mind.io/distage/), the dependency injection library of the
 //! Scala project Izumi, to Rust.
 
-// the planner and the provisioner, which use the rest of the definition layer, are not written yet
-#![allow(dead_code)]
-
 // lets the code that the macros generate, which names `::drist`, work inside this crate too
 extern crate self as drist;
 
@@ -16,11 +13,17 @@ mod component;
 mod dsl;
 mod error;
 mod functoid;
+mod issue;
 mod key;
+mod locator;
 mod module;
+mod plan;
+mod planner;
+mod produce;
 mod set;
 pub(crate) mod solver;
 mod subcontext;
+mod verify;
 
 pub use axis::{Activation, Axis, AxisInfo, Choice, ChoiceParseError, IntoChoices, parse_choices};
 pub use binding::{Binding, BindingKind, Origin};
@@ -32,14 +35,23 @@ pub use dsl::{
     Bound, IntoBindings, Make, MakeSubcontext, Many, Modification, Modify, make, make_subcontext,
     many, modify,
 };
-pub use error::{DefinitionError, DefinitionErrors};
+pub use error::{
+    DefinitionError, DefinitionErrors, Error, LookupError, PanicError, ProvisioningError,
+    ProvisioningFailure, ReleaseError, ReleaseErrors, ReleaseFailure, SubcontextError,
+};
 pub use functoid::{
     Access, Borrowable, FirstParam, Functoid, Inject, IntoFunctoid, Param, ParamInfo,
 };
+pub use issue::{Issue, IssueKind, PlanningError};
 pub use key::DIKey;
+pub use locator::Locator;
 pub use module::Module;
+pub use plan::{Plan, Step, StepKind};
+pub use planner::Roots;
+pub use produce::Injector;
 pub use set::Set;
-pub use subcontext::Subcontext;
+pub use subcontext::{Run, Subcontext};
+pub use verify::{Failure, Report, Verify};
 
 #[cfg(feature = "macros")]
 pub use drist_macros::{Axis, Component, interface};

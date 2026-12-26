@@ -21,6 +21,7 @@ impl fmt::Display for Point {
 pub type Activation = Vec<Option<usize>>;
 
 /// Reports whether every axis of the activation has a choice.
+#[cfg(test)]
 pub fn complete(activation: &[Option<usize>]) -> bool {
     activation.iter().all(Option::is_some)
 }
@@ -282,6 +283,7 @@ impl ProblemError {
     }
 
     /// The defects, in the order in which they were found; never empty.
+    #[cfg(test)]
     pub fn defects(&self) -> &[Defect] {
         &self.defects
     }

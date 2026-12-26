@@ -400,10 +400,6 @@ impl<R: 'static> Functoid<R> {
         }
         self
     }
-
-    pub(crate) fn invoke(&self, args: Args<'_>) -> R {
-        (self.call)(args)
-    }
 }
 
 impl<T: ?Sized + Send + Sync + 'static> Functoid<Arc<T>> {

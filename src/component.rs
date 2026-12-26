@@ -135,12 +135,6 @@ pub(crate) enum Release {
     Async(Box<dyn FnOnce() -> BoxFuture<Result<(), BoxError>> + Send>),
 }
 
-impl Release {
-    pub(crate) fn is_async(&self) -> bool {
-        matches!(self, Release::Async(_))
-    }
-}
-
 /// What a release function may return: nothing, or a `Result` whose error fails the release.
 pub trait ReleaseResult: 'static {
     #[doc(hidden)]

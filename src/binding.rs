@@ -317,12 +317,18 @@ impl Binding {
         self.0.provider.as_ref()
     }
 
-    fn body(&self) -> String {
+    /// What makes the component: `Postgres::connect(&Config)`.
+    pub(crate) fn describe_body(&self) -> String {
         match (&self.0.sub, &self.0.provider) {
             (Some(sub), _) => sub.describe(),
             (None, Some(provider)) => provider.signature(),
             (None, None) => String::new(),
         }
+    }
+
+    /// What makes the component, with where it was defined: `Postgres::connect(&Config) (src/main.rs:45)`.
+    pub(crate) fn describe_with_origin(&self) -> String {
+        format!("{} ({})", self.describe_body(), self.0.origin)
     }
 
     /// The binding without its position: `make Config := value`.
@@ -334,7 +340,7 @@ impl Binding {
         if !self.0.defects.is_empty() {
             out.push_str(&format!(" !! {}", self.0.defects.join("; ")));
         } else {
-            let body = self.body();
+            let body = self.describe_body();
             if !body.is_empty() {
                 out.push_str(&format!(" := {body}"));
             }

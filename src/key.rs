@@ -61,15 +61,6 @@ impl DIKey {
     pub fn is<T: ?Sized + 'static>(&self) -> bool {
         self.type_id == TypeId::of::<T>()
     }
-
-    pub(crate) fn name_arc(&self) -> Option<Arc<str>> {
-        self.name.clone()
-    }
-
-    pub(crate) fn with_name_of(mut self, other: &DIKey) -> DIKey {
-        self.name = other.name.clone();
-        self
-    }
 }
 
 impl PartialEq for DIKey {

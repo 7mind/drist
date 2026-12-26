@@ -5,9 +5,6 @@
 //! roots under one activation; [`Compiled::verify`] decides whether planning succeeds under every
 //! permitted complete activation without enumerating them.
 
-// The planner is the user of this module; the coordinator removes this when it lands.
-#![allow(dead_code, unused_imports)]
-
 mod problem;
 mod solve;
 mod verify;
@@ -15,9 +12,11 @@ mod verify;
 #[cfg(test)]
 mod tests;
 
-pub use problem::{
-    Activation, Binding, Compiled, Defect, Kind, Point, Problem, ProblemError, State, complete,
-    eval,
-};
+pub use problem::{Activation, Binding, Compiled, Kind, Point, Problem};
+// what only the tests of the solver use
+#[cfg(test)]
+pub use problem::{Defect, State, complete, eval};
 pub use solve::{Issue, IssueKind, Solution, Status};
-pub use verify::{DEFAULT_BUDGET, Finding, Verdict, VerifyOptions};
+#[cfg(test)]
+pub use verify::Verdict;
+pub use verify::{Finding, VerifyOptions};

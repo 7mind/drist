@@ -70,10 +70,6 @@ impl AxisInfo {
         Some(Choice { axis: *self, index })
     }
 
-    pub(crate) fn type_id(&self) -> TypeId {
-        self.type_id
-    }
-
     pub(crate) fn type_name(&self) -> &'static str {
         self.type_name
     }

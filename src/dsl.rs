@@ -873,19 +873,17 @@ impl<T: ?Sized> Clone for MakeSubcontext<T> {
 pub fn make_subcontext<T: ?Sized + Send + Sync + 'static>(
     module: impl Into<Module>,
 ) -> MakeSubcontext<T> {
+    let origin = Origin::caller();
     let def = SubcontextDef {
         module: module.into(),
         locals: Vec::new(),
         result: DIKey::of::<T>(),
         extract: None,
+        origin,
         wrap: Subcontext::<T>::wrap,
     };
     MakeSubcontext {
-        draft: Draft::new(
-            DIKey::of::<Subcontext<T>>(),
-            BindingKind::Make,
-            Origin::caller(),
-        ),
+        draft: Draft::new(DIKey::of::<Subcontext<T>>(), BindingKind::Make, origin),
         def,
         result: KeyMarker::new(),
     }
