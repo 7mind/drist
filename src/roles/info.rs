@@ -9,7 +9,7 @@ use crate::binding::{Binding, Origin};
 use crate::key::DIKey;
 use crate::module::Module;
 
-use super::error::DeclarationError;
+use super::error::{DeclarationError, RoleDifference};
 use super::role::{Descriptor, RoleKind, RoleTag};
 
 /// A role that a module declares.
@@ -173,6 +173,21 @@ fn check_descriptor(tag: &RoleTag, binding: &Binding) -> Vec<DeclarationError> {
     errors
 }
 
+/// What a further declaration of a role changes from the first.
+fn differences(first: &RoleBinding, tag: &RoleTag) -> Vec<RoleDifference> {
+    let mut out = Vec::new();
+    if first.descriptor != tag.descriptor {
+        out.push(RoleDifference::Descriptor);
+    }
+    if first.kind != tag.runner.kind() {
+        out.push(RoleDifference::Kind);
+    }
+    if first.is_async != tag.is_async {
+        out.push(RoleDifference::Async);
+    }
+    out
+}
+
 /// Lists the roles that the bindings of a module declare.
 pub(crate) fn discover(module: &Module) -> Discovery {
     let mut first: HashMap<String, RoleBinding> = HashMap::new();
@@ -214,7 +229,20 @@ pub(crate) fn discover(module: &Module) -> Discovery {
                 });
                 continue;
             }
-            Some(_) => {}
+            Some(role) => {
+                let differences = differences(role, tag);
+                if !differences.is_empty() {
+                    // the runner and the need for run_async must not depend on the activation
+                    errors.push(DeclarationError::RoleDeclarationsDisagree {
+                        role: id,
+                        key: role.key.clone(),
+                        first: role.origin,
+                        second: binding.origin(),
+                        differences,
+                    });
+                    continue;
+                }
+            }
         }
         variants.push(Variant {
             role: id,

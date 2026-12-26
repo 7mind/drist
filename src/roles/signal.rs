@@ -152,7 +152,7 @@ impl ShutdownInitiator {
     }
 
     /// Asks the application to stop, as [`ShutdownInitiator::initiate`] does, and makes `cause`
-    /// the error of the launch.
+    /// the error of the launch, listed after its other failures whenever it is called.
     pub fn fail(&self, cause: impl Into<BoxError>) {
         self.end(Some(cause.into()));
     }

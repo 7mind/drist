@@ -20,8 +20,8 @@ use super::activation::unset_axes;
 use super::app::{App, Launch, Sinks, stdout_colors};
 use super::bundled::{EntryTag, ServiceEntry, TaskEntry};
 use super::call::{
-    Stopper, run_task_async, run_task_sync, start_service_async, start_service_sync, stop_async,
-    stop_sync,
+    Running, Stopper, run_task_async, run_task_sync, start_service_async, start_service_sync,
+    stop_async, stop_sync,
 };
 use super::error::{LaunchError, LaunchFailure};
 use super::info::{RoleBinding, format_axes};
@@ -130,7 +130,8 @@ impl App {
     /// without services ends after its tasks.
     ///
     /// It returns `Ok` when all that went well. What was started before a failure is stopped
-    /// and released first; [`LaunchError`] lists every failure. A task or a service that panics
+    /// and released first; [`LaunchError`] lists every failure, in the order of the steps, and
+    /// the cause given to [`ShutdownInitiator::fail`](super::ShutdownInitiator::fail) last. A task or a service that panics
     /// is one that failed. A constructor that panics is not caught: the panic continues after
     /// what was acquired is released.
     ///
@@ -162,23 +163,6 @@ impl App {
     ) -> impl Future<Output = Result<(), LaunchError>> + Send + 'static {
         let args = args.iter().map(|a| a.as_ref().to_string()).collect();
         launch(self.clone(), args, options, Mode::Async)
-    }
-}
-
-/// The services that run, and what stops them. Dropped before they were stopped, as when the
-/// future of a launch is dropped, it stops those whose stops are synchronous.
-struct Running {
-    services: Vec<(String, Stopper)>,
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        while let Some((_, stopper)) = self.services.pop() {
-            if let Stopper::Sync(stop) = stopper {
-                // an abandoned launch has nowhere to report a failure
-                let _ = stop_sync(stop);
-            }
-        }
     }
 }
 
@@ -239,6 +223,28 @@ async fn launch(
         log: log_sink,
     };
     let launch = app.prepare(&args, sinks, interrupt.unwrap_or_default())?;
+    let mut failures = match run_launch(&app, &launch, immediate, mode).await {
+        Ok(()) => Vec::new(),
+        Err(error) => error.failures,
+    };
+    // collected once, after everything else: a component may call fail at any step
+    if let Some(cause) = launch.shutdown.take_cause() {
+        failures.push(LaunchFailure::Shutdown { cause });
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(LaunchError { failures })
+    }
+}
+
+/// Steps 3 to 9.
+async fn run_launch(
+    app: &App,
+    launch: &Launch,
+    immediate: bool,
+    mode: Mode,
+) -> Result<(), LaunchError> {
     let log = launch.logger.clone();
     log.info(
         "Application is about to start",
@@ -259,7 +265,7 @@ async fn launch(
         );
     }
     if mode == Mode::Sync {
-        let roles = async_roles(&launch, None);
+        let roles = async_roles(launch, None);
         if !roles.is_empty() {
             return Err(LaunchError::of(LaunchFailure::NeedsAsync {
                 roles,
@@ -277,7 +283,7 @@ async fn launch(
         )
         .map_err(|e| LaunchError::of(LaunchFailure::Library(e)))?;
     if mode == Mode::Sync {
-        let roles = async_roles(&launch, Some(&plan));
+        let roles = async_roles(launch, Some(&plan));
         let keys = plan.async_steps();
         if !roles.is_empty() || !keys.is_empty() {
             return Err(LaunchError::of(LaunchFailure::NeedsAsync { roles, keys }));
@@ -305,7 +311,7 @@ async fn launch(
         produced.map_err(|e| LaunchError::of(LaunchFailure::Library(Error::Provisioning(e))))?;
 
     let mut failures = Vec::new();
-    run_roles(&launch, &locator, mode, immediate, &mut failures).await;
+    run_roles(launch, &locator, mode, immediate, &mut failures).await;
 
     let closed = match mode {
         Mode::Sync => locator.close(),
@@ -388,16 +394,11 @@ async fn run_roles(
     }
     if services.is_empty() {
         log.info("No services to run, exiting...", &[]);
-        if let Some(cause) = launch.shutdown.take_cause() {
-            failures.push(LaunchFailure::Shutdown { cause });
-        }
         return;
     }
 
     log.info("Going to run services", &[("services", &services.len())]);
-    let mut running = Running {
-        services: Vec::new(),
-    };
+    let mut running = Running::new();
     let mut failure = None;
     for service in &services {
         if launch.interrupt.is_requested() {
@@ -438,9 +439,6 @@ async fn run_roles(
     }
     log.info("Going to shut down...", &[]);
     failures.extend(failure);
-    if let Some(cause) = launch.shutdown.take_cause() {
-        failures.push(LaunchFailure::Shutdown { cause });
-    }
     while let Some((id, stopper)) = running.services.pop() {
         let stopped = match stopper {
             Stopper::Sync(stop) => stop_sync(stop),

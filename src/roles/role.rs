@@ -400,6 +400,15 @@ fn role<T: Send + Sync + 'static>(tag: RoleTag) -> Make<T> {
 /// # let _ = roles;
 /// ```
 ///
+/// A role may be bound several times under different conditions, with `tagged`; the activation
+/// selects the binding that a launch constructs and runs. Every declaration of one role, the
+/// same name and key, must agree in its descriptor, its kind and whether it is asynchronous:
+/// declarations that disagree are refused by every launch and by
+/// [`App::check`](super::App::check)
+/// ([`DeclarationError::RoleDeclarationsDisagree`](super::DeclarationError::RoleDeclarationsDisagree)).
+/// So whether a launch needs [`App::run_async`](super::App::run_async) does not depend on the
+/// activation.
+///
 /// The binding is defined where `make_task` is called.
 #[track_caller]
 pub fn make_task<T: Task>(descriptor: Descriptor) -> Make<T> {

@@ -73,8 +73,9 @@
 //! (`--use`, repeatable) selects a choice on an axis of the application; `-ll level`
 //! (`--log-level-root`) sets the level of the log, one of `trace`, `debug`, `info` (the
 //! default), `warn`, `error`, `critical`; `-lf format` (`--log-format`) sets its format, `text`
-//! (the default) or `json`. An application adds options with [`App::options`], and a role
-//! declares its options and whether it takes free arguments in its descriptor.
+//! (the default) or `json`. Given more than once, `-ll` and `-lf` take their first value and do
+//! not check the others. An application adds options with [`App::options`], and a role declares
+//! its options and whether it takes free arguments in its descriptor.
 //!
 //! A command line is refused, before anything is constructed, when it names a role twice or a
 //! role the application does not have; when it names no role and the application requires
@@ -111,7 +112,7 @@
 //! | the interrupt is requested while services start | starts no further service, stops those that run, releases | none |
 //! | a service fails to stop or panics (step 8) | stops the others all the same, releases | `ServiceStopFailed`, for each |
 //! | a release fails (step 9) | runs the other releases all the same | `Library` |
-//! | [`ShutdownInitiator::fail`] | steps 8 and 9 | `Shutdown` |
+//! | [`ShutdownInitiator::fail`] | steps 8 and 9 | `Shutdown`, after the other failures |
 //!
 //! # What the launcher provides
 //!
@@ -157,8 +158,8 @@ pub use app::App;
 pub use bundled::{all_roles_descriptor, all_tasks_descriptor, bundled, help_descriptor};
 pub use check::CheckConfig;
 pub use error::{
-    ChoiceError, CommandLineError, DeclarationError, LaunchError, LaunchFailure, RunAllError,
-    RunAllFailure,
+    ChoiceError, CommandLineError, DeclarationError, LaunchError, LaunchFailure, RoleDifference,
+    RunAllError, RunAllFailure,
 };
 pub use info::{ActivationInfo, AppInfo, RoleBinding, RolesInfo};
 pub use launch::RunOptions;

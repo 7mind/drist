@@ -610,6 +610,72 @@ fn the_launcher_logs_what_it_does_at_the_level_and_in_the_format_asked_for() {
 
 /// The logger of the launcher is the default logger of the application; an application that
 /// binds its own keeps its own.
+/// Reads the fields of a line of the text log whose message is one word: the words after the
+/// message, each `name=value`, where a quoted name or value may contain spaces and equals signs.
+fn text_fields(line: &str) -> Vec<(String, String)> {
+    const WORDS_BEFORE_FIELDS: usize = 3;
+    let mut words: Vec<(Option<String>, String)> = Vec::new();
+    let (mut name, mut text) = (None, String::new());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' => words.push((name.take(), std::mem::take(&mut text))),
+            '=' if name.is_none() => name = Some(std::mem::take(&mut text)),
+            '"' => {
+                while let Some(c) = chars.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => match chars.next() {
+                            Some('n') => text.push('\n'),
+                            Some('r') => text.push('\r'),
+                            Some(c) => text.push(c),
+                            None => panic!("a quote ends in an escape: {line:?}"),
+                        },
+                        c => text.push(c),
+                    }
+                }
+            }
+            c => text.push(c),
+        }
+    }
+    words.push((name, text));
+    words
+        .into_iter()
+        .skip(WORDS_BEFORE_FIELDS)
+        .map(|(name, value)| {
+            (
+                name.unwrap_or_else(|| panic!("not a field: {value:?}")),
+                value,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_entry_of_the_text_log_is_one_line_with_the_fields_it_was_given() {
+    let buffer = Buffer::new();
+    let log = Logger::new(buffer.clone(), Level::Info, Format::Text);
+    log.info("msg\nFAKE", &[("k\nFAKE", &"abc")]);
+    log.info(
+        "carriage\rreturn",
+        &[("x y=z", &"v w"), ("a=b", &"c"), ("plain", &1)],
+    );
+    let contents = buffer.contents();
+    let lines: Vec<&str> = contents.lines().collect();
+    assert_eq!(lines.len(), 2, "{contents:?}");
+    assert!(!contents.contains('\r'), "{contents:?}");
+    let field = |name: &str, value: &str| (name.to_string(), value.to_string());
+    assert_eq!(text_fields(lines[0]), [field("k\nFAKE", "abc")]);
+    assert_eq!(
+        text_fields(lines[1]),
+        [
+            field("x y=z", "v w"),
+            field("a=b", "c"),
+            field("plain", "1")
+        ]
+    );
+}
+
 #[test]
 fn roles_log_with_the_logger_of_the_launcher_unless_they_bind_their_own() {
     let j = Journal::new();
@@ -945,6 +1011,173 @@ fn a_component_ends_the_application_through_the_shutdown_initiator() {
     );
     let outcome = run(&app, &[":t"]);
     assert!(matches!(outcome.failure(), LaunchFailure::Shutdown { cause } if is_boom(cause)));
+}
+
+/// A cause of failure whose destructor initiates the shutdown again, and reports that it began
+/// and that it ended.
+#[derive(Debug)]
+struct Reentrant {
+    shutdown: ShutdownInitiator,
+    began: mpsc::Sender<()>,
+    ended: mpsc::Sender<()>,
+}
+
+impl std::fmt::Display for Reentrant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a worker failed")
+    }
+}
+
+impl std::error::Error for Reentrant {}
+
+impl Drop for Reentrant {
+    fn drop(&mut self) {
+        let _ = self.began.send(());
+        self.shutdown.initiate();
+        let _ = self.ended.send(());
+    }
+}
+
+#[test]
+fn concurrent_calls_of_fail_count_once_and_drop_the_other_cause_outside_the_lock() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const LAUNCHES: usize = 2000;
+    // two threads call fail at once in every launch; each cause is dropped once, the one that
+    // did not count at the call, the other with the error of the launch
+    const DROPS_PER_LAUNCH: usize = 2;
+    const CALLERS: usize = 2;
+    let deadline = std::time::Duration::from_secs(10);
+    type Call = (ShutdownInitiator, Reentrant, Arc<AtomicUsize>);
+    let race = |(shutdown, cause, gate): Call| {
+        gate.fetch_add(1, Ordering::SeqCst);
+        while gate.load(Ordering::SeqCst) < CALLERS {
+            std::hint::spin_loop();
+        }
+        shutdown.fail(cause);
+    };
+    let (began, entered) = mpsc::channel();
+    let (ended, left) = mpsc::channel();
+    let (calls, other_calls) = mpsc::channel::<Call>();
+    std::thread::spawn(move || {
+        for call in other_calls {
+            race(call);
+        }
+    });
+    let (outcomes, results) = mpsc::channel();
+    std::thread::spawn(move || {
+        let app = App::new(
+            "test",
+            module![make_task::<TestTask>(descriptor("t")).from(
+                move |shutdown: &ShutdownInitiator| {
+                    let gate = Arc::new(AtomicUsize::new(0));
+                    let call = || {
+                        let cause = Reentrant {
+                            shutdown: shutdown.clone(),
+                            began: began.clone(),
+                            ended: ended.clone(),
+                        };
+                        (shutdown.clone(), cause, Arc::clone(&gate))
+                    };
+                    calls.send(call()).expect("the other caller waits");
+                    race(call());
+                    TestTask::new(&Journal::new(), "t")
+                }
+            )],
+        );
+        for _ in 0..LAUNCHES {
+            let counted = matches!(
+                run(&app, &[":t"]).failures(),
+                [LaunchFailure::Shutdown { cause }] if cause.downcast_ref::<Reentrant>().is_some()
+            );
+            outcomes.send(counted).expect("the test waits");
+        }
+    });
+    for launch in 0..LAUNCHES {
+        for drop in 0..DROPS_PER_LAUNCH {
+            entered
+                .recv_timeout(deadline)
+                .unwrap_or_else(|_| panic!("launch {launch}: cause {drop} was never dropped"));
+            assert_eq!(
+                left.recv_timeout(deadline),
+                Ok(()),
+                "launch {launch}: the destructor of cause {drop} blocked in initiate"
+            );
+        }
+        assert_eq!(results.recv_timeout(deadline), Ok(true), "launch {launch}");
+    }
+}
+
+#[test]
+fn the_cause_given_to_fail_comes_last_whenever_it_was_given() {
+    // a task that calls fail and then fails
+    let app = App::new(
+        "test",
+        module![
+            make_task::<TestTask>(descriptor("t")).from(|shutdown: &ShutdownInitiator| {
+                let shutdown = shutdown.clone();
+                TestTask::doing(&Journal::new(), "t", move |_| {
+                    shutdown.fail(Boom);
+                    Err("the task failed".into())
+                })
+            })
+        ],
+    );
+    assert!(matches!(
+        run(&app, &[":t"]).failures(),
+        [LaunchFailure::TaskFailed { .. }, LaunchFailure::Shutdown { cause }] if is_boom(cause)
+    ));
+
+    // a stop that calls fail
+    let app = App::new(
+        "test",
+        module![make_service::<TestService>(descriptor("s")).from(
+            |shutdown: &ShutdownInitiator| {
+                let shutdown = shutdown.clone();
+                TestService::new(&Journal::new(), "s").stopping(move || {
+                    shutdown.fail(Boom);
+                    Ok(())
+                })
+            }
+        )],
+    );
+    assert!(matches!(
+        run(&app, &[":s"]).failure(),
+        LaunchFailure::Shutdown { cause } if is_boom(cause)
+    ));
+
+    // a service that calls fail and then fails to start
+    let app = App::new(
+        "test",
+        module![make_service::<TestService>(descriptor("s")).from(
+            |shutdown: &ShutdownInitiator| {
+                let shutdown = shutdown.clone();
+                TestService::new(&Journal::new(), "s").starting(move || {
+                    shutdown.fail(Boom);
+                    Err("the service failed to start".into())
+                })
+            }
+        )],
+    );
+    assert!(matches!(
+        run(&app, &[":s"]).failures(),
+        [LaunchFailure::ServiceStartFailed { .. }, LaunchFailure::Shutdown { cause }] if is_boom(cause)
+    ));
+
+    // a constructor that calls fail and then fails
+    let app = App::new(
+        "test",
+        module![
+            make::<i32>().from(|shutdown: &ShutdownInitiator| -> Result<i32, BoxError> {
+                shutdown.fail(Boom);
+                Err("the constructor failed".into())
+            }),
+            task_role(&Journal::new(), "t", &[]).add_dependency::<i32>(),
+        ],
+    );
+    assert!(matches!(
+        run(&app, &[":t"]).failures(),
+        [LaunchFailure::Library(Error::Provisioning(_)), LaunchFailure::Shutdown { cause }] if is_boom(cause)
+    ));
 }
 
 #[test]

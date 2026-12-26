@@ -518,3 +518,394 @@ fn errors_of_the_library_in_an_asynchronous_launch() {
         LaunchFailure::Library(Error::Planning(_))
     ));
 }
+
+/// A service whose start, or whose asynchronous stop, never ends.
+struct Pending {
+    in_start: bool,
+}
+
+impl AsyncService for Pending {
+    async fn start(&self, _: &EntrypointArgs) -> Result<AsyncStop, BoxError> {
+        if self.in_start {
+            std::future::pending::<()>().await;
+        }
+        Ok(AsyncStop::new(std::future::pending::<Result<(), BoxError>>))
+    }
+}
+
+#[test]
+fn dropping_the_future_of_a_launch_stops_the_services_that_all_roles_started() {
+    // the launch is dropped while :all-roles waits, starts a service, stops one, or stops those
+    // it started after a failure
+    for stage in ["wait", "start", "stop", "rollback"] {
+        let j = Journal::new();
+        let mut module = module![
+            bundled(),
+            resource(&j, "db", &[]),
+            service_role(&j, "s", &["db"]),
+        ];
+        if stage != "wait" {
+            module = module![
+                module,
+                make_async_service::<Pending>(descriptor("p")).from_value(Pending {
+                    in_start: stage == "start",
+                }),
+            ];
+        }
+        if stage == "rollback" {
+            module = module![
+                module,
+                make_service::<TestService>(descriptor("bad"))
+                    .from_value(TestService::new(&j, "bad").starting(|| Err("bad".into()))),
+            ];
+        }
+        let mut options = drist::roles::RunOptions::new()
+            .output(std::io::sink())
+            .log(std::io::sink());
+        if stage == "stop" {
+            options = options.exit_immediately();
+        }
+        {
+            let future = App::new("test", module).run_async(&[":all-roles"], options);
+            let mut future = pin!(future);
+            assert!(
+                future
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()))
+                    .is_pending(),
+                "{stage}"
+            );
+        }
+        let mut want = vec!["open db", "start s()"];
+        if stage == "rollback" {
+            want.push("start bad()");
+        }
+        want.extend(["stop s", "close db"]);
+        assert_eq!(j.list(), want, "{stage}");
+    }
+}
+/// A waker that requests the interrupt when it is dropped.
+struct RequestsWhenDropped(Interrupt);
+
+impl std::task::Wake for RequestsWhenDropped {
+    fn wake(self: std::sync::Arc<Self>) {
+        self.0.request();
+    }
+}
+
+impl Drop for RequestsWhenDropped {
+    fn drop(&mut self) {
+        self.0.request();
+    }
+}
+
+#[test]
+fn a_waker_that_requests_the_interrupt_when_dropped_does_not_block_it() {
+    // the waker is dropped when the future forgets it, and when another waker replaces it
+    for replaced in [false, true] {
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            let interrupt = Interrupt::new();
+            let mut future = Box::pin(interrupt.requested());
+            let waker = Waker::from(std::sync::Arc::new(RequestsWhenDropped(interrupt.clone())));
+            assert!(
+                future
+                    .as_mut()
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_pending()
+            );
+            drop(waker);
+            if replaced {
+                let _ = future
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()));
+            }
+            drop(future);
+            done.send(interrupt.is_requested()).expect("the test waits");
+        });
+        assert_eq!(
+            finished.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(true),
+            "replaced: {replaced}"
+        );
+    }
+}
+
+struct PanickingWaker;
+
+impl std::task::Wake for PanickingWaker {
+    fn wake(self: std::sync::Arc<Self>) {
+        panic!("woken to death");
+    }
+}
+
+#[test]
+fn a_waker_that_panics_does_not_keep_the_interrupt_from_the_launch() {
+    let interrupt = Interrupt::new();
+    let app = App::new("test", module![service_role(&Journal::new(), "s", &[])]);
+    let launch = app.run_async(
+        &[":s"],
+        drist::roles::RunOptions::new()
+            .interrupt(interrupt.clone())
+            .output(std::io::sink())
+            .log(std::io::sink()),
+    );
+    let mut launch = pin!(launch);
+    let mut other = Box::pin(interrupt.requested());
+    let mut idle = Context::from_waker(Waker::noop());
+    assert!(launch.as_mut().poll(&mut idle).is_pending());
+    let panicking = Waker::from(std::sync::Arc::new(PanickingWaker));
+    assert!(
+        other
+            .as_mut()
+            .poll(&mut Context::from_waker(&panicking))
+            .is_pending()
+    );
+    interrupt.request();
+    assert!(launch.as_mut().poll(&mut idle).is_ready());
+}
+/// A future of a role that panics when it is dropped, after it completed or after it panicked.
+struct Finalizer {
+    panics: bool,
+}
+
+impl Future for Finalizer {
+    type Output = Result<(), BoxError>;
+    fn poll(self: std::pin::Pin<&mut Self>, _: &mut Context<'_>) -> std::task::Poll<Self::Output> {
+        if self.panics {
+            panic!("polled to death");
+        }
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+impl Drop for Finalizer {
+    fn drop(&mut self) {
+        panic!("finalized to death");
+    }
+}
+
+struct FinalizedTask {
+    panics: bool,
+}
+
+impl AsyncTask for FinalizedTask {
+    fn run(&self, _: &EntrypointArgs) -> impl Future<Output = Result<(), BoxError>> + Send {
+        Finalizer {
+            panics: self.panics,
+        }
+    }
+}
+
+#[test]
+fn a_future_of_a_role_that_panics_when_dropped_is_the_failure_of_the_role() {
+    for panics in [false, true] {
+        let app = App::new(
+            "test",
+            module![
+                make_async_task::<FinalizedTask>(descriptor("f"))
+                    .from_value(FinalizedTask { panics })
+            ],
+        );
+        match run_async(&app, &[":f"]).failure() {
+            LaunchFailure::TaskFailed { role, cause } => {
+                assert_eq!(role, "f");
+                assert!(cause.downcast_ref::<PanicError>().is_some(), "{cause}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// A component that can be declared as a task or a service, synchronous or asynchronous.
+struct Versatile {
+    id: &'static str,
+    journal: Journal,
+}
+
+impl Versatile {
+    fn made(j: &Journal, id: &'static str) -> Versatile {
+        j.add(format!("made {id}"));
+        Versatile {
+            id,
+            journal: j.clone(),
+        }
+    }
+}
+
+impl drist::roles::Task for Versatile {
+    fn run(&self, _: &EntrypointArgs) -> Result<(), BoxError> {
+        self.journal.add(format!("task {}", self.id));
+        Ok(())
+    }
+}
+
+impl AsyncTask for Versatile {
+    async fn run(&self, _: &EntrypointArgs) -> Result<(), BoxError> {
+        self.journal.add(format!("async task {}", self.id));
+        Ok(())
+    }
+}
+
+impl drist::roles::Service for Versatile {
+    fn start(&self, _: &EntrypointArgs) -> Result<drist::roles::Stop, BoxError> {
+        self.journal.add(format!("start {}", self.id));
+        Ok(drist::roles::Stop::none())
+    }
+}
+
+#[test]
+fn declarations_of_one_role_that_disagree_are_refused_before_anything_is_made() {
+    use drist::roles::{CheckConfig, DeclarationError, RoleDifference, make_task};
+    let j = Journal::new();
+    let dummy = {
+        let j = j.clone();
+        move || Versatile::made(&j, "dummy")
+    };
+    let prod = {
+        let j = j.clone();
+        move || Versatile::made(&j, "prod")
+    };
+    let cases = [
+        // asynchronous only under one condition, either way round
+        (
+            module![
+                make_task::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Dummy)
+                    .from(dummy.clone()),
+                make_async_task::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Prod)
+                    .from(prod.clone()),
+            ],
+            RoleDifference::Async,
+        ),
+        (
+            module![
+                make_async_task::<Versatile>(descriptor("v")).from(dummy.clone()),
+                make_task::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Prod)
+                    .from(prod.clone()),
+            ],
+            RoleDifference::Async,
+        ),
+        (
+            module![
+                make_task::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Dummy)
+                    .from(dummy.clone()),
+                make_service::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Prod)
+                    .from(prod.clone()),
+            ],
+            RoleDifference::Kind,
+        ),
+        (
+            module![
+                make_task::<Versatile>(descriptor("v"))
+                    .tagged(Repo::Dummy)
+                    .from(dummy.clone()),
+                make_task::<Versatile>(Descriptor::new("v"))
+                    .tagged(Repo::Prod)
+                    .from(prod.clone()),
+            ],
+            RoleDifference::Descriptor,
+        ),
+    ];
+    for (module, difference) in cases {
+        let app = App::new("test", module![bundled(), module]);
+        for args in [["-u", "repo:prod", ":v"], ["-u", "repo:prod", ":all-tasks"]] {
+            for outcome in [run(&app, &args), run_async(&app, &args)] {
+                match outcome.failure() {
+                    LaunchFailure::Declaration(DeclarationError::RoleDeclarationsDisagree {
+                        role,
+                        key,
+                        first,
+                        second,
+                        differences,
+                    }) => {
+                        assert_eq!(role, "v");
+                        assert_eq!(*key, DIKey::of::<Versatile>());
+                        assert!(first.file().ends_with("roles_async.rs"), "{first}");
+                        assert!(first.line() < second.line(), "{first} {second}");
+                        assert_eq!(differences, &[difference]);
+                    }
+                    other => panic!("{difference:?} {args:?}: {other:?}"),
+                }
+            }
+        }
+        let report = app.check(&CheckConfig::new());
+        assert!(!report.ok());
+        assert!(
+            report
+                .invalid
+                .iter()
+                .any(|e| e.key == Some(DIKey::of::<Versatile>())),
+            "{report}"
+        );
+    }
+    j.expect(&[]);
+
+    // declarations that agree: the activation selects the binding that runs
+    let app = App::new(
+        "test",
+        module![
+            make_async_task::<Versatile>(descriptor("v"))
+                .tagged(Repo::Dummy)
+                .from(dummy),
+            make_async_task::<Versatile>(descriptor("v"))
+                .tagged(Repo::Prod)
+                .from(prod),
+        ],
+    );
+    run_async(&app, &["-u", "repo:prod", ":v"]).ok();
+    j.expect(&["made prod", "async task prod"]);
+}
+
+/// A waker that reports that it was woken.
+struct Reports(Mutex<mpsc::Sender<()>>);
+
+impl std::task::Wake for Reports {
+    fn wake(self: std::sync::Arc<Self>) {
+        let _ = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .send(());
+    }
+}
+
+#[test]
+fn a_waker_that_panics_does_not_keep_the_other_wakers_from_being_woken() {
+    let interrupt = Interrupt::new();
+    let mut first = Box::pin(interrupt.requested());
+    let mut second = Box::pin(interrupt.requested());
+    let panicking = Waker::from(std::sync::Arc::new(PanickingWaker));
+    assert!(
+        first
+            .as_mut()
+            .poll(&mut Context::from_waker(&panicking))
+            .is_pending()
+    );
+    let (woken, wakes) = mpsc::channel();
+    let reporting = Waker::from(std::sync::Arc::new(Reports(Mutex::new(woken))));
+    assert!(
+        second
+            .as_mut()
+            .poll(&mut Context::from_waker(&reporting))
+            .is_pending()
+    );
+    let requester = interrupt.clone();
+    std::thread::spawn(move || requester.request())
+        .join()
+        .expect("the request returns although a waker panics");
+    assert_eq!(
+        wakes.recv_timeout(std::time::Duration::from_secs(10)),
+        Ok(())
+    );
+    assert!(
+        second
+            .as_mut()
+            .poll(&mut Context::from_waker(&reporting))
+            .is_ready()
+    );
+}

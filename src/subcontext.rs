@@ -307,6 +307,13 @@ impl<T: ?Sized + Send + Sync + 'static> Subcontext<T> {
     pub fn plan(&self) -> &Plan {
         &self.core.plan
     }
+
+    /// Whether a run has to be awaited: its plan has an asynchronous step, or the function
+    /// that extracts the result is asynchronous. Such a run is done with `run_async`; `run`
+    /// refuses it.
+    pub fn is_async(&self) -> bool {
+        !self.core.async_steps().is_empty()
+    }
 }
 
 /// A run of a [`Subcontext`] that is being prepared: the local dependencies given so far.

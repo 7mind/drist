@@ -158,8 +158,10 @@ struct LoggerInner {
 /// write is ignored: a log has nowhere to report it.
 ///
 /// A text line is `<time> <LEVEL> <message> key=value ...`, with the time in RFC 3339, UTC, with
-/// milliseconds, and a value quoted when it is empty or has a space, a quote, an equals sign or
-/// a control character. A JSON line is an object with `time`, `level`, `msg` and the fields.
+/// milliseconds, and a field name or value quoted when it is empty or has a space, a quote, an
+/// equals sign or a control character. The control characters of the message are escaped as in
+/// a quoted value, so that an entry is one line. A JSON line is an object with `time`, `level`,
+/// `msg` and the fields.
 ///
 /// ```
 /// use drist::roles::{Buffer, Format, Level, Logger};
@@ -270,15 +272,29 @@ fn needs_quotes(value: &str) -> bool {
             .any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '=')
 }
 
+/// Appends a name or a value of a field, quoted when it could be misread.
+fn push_word(line: &mut String, word: &str) {
+    if needs_quotes(word) {
+        let _ = write!(line, "{word:?}");
+    } else {
+        line.push_str(word);
+    }
+}
+
 fn text_line(time: &str, level: Level, message: &str, fields: &[(&str, &dyn Display)]) -> String {
-    let mut line = format!("{time} {} {message}", level.label());
-    for (name, value) in fields {
-        let value = value.to_string();
-        if needs_quotes(&value) {
-            let _ = write!(line, " {name}={value:?}");
+    let mut line = format!("{time} {} ", level.label());
+    for c in message.chars() {
+        if c.is_control() {
+            line.extend(c.escape_debug());
         } else {
-            let _ = write!(line, " {name}={value}");
+            line.push(c);
         }
+    }
+    for (name, value) in fields {
+        line.push(' ');
+        push_word(&mut line, name);
+        line.push('=');
+        push_word(&mut line, &value.to_string());
     }
     line.push('\n');
     line

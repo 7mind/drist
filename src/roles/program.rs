@@ -1,5 +1,7 @@
 //! The main function of a role application.
 
+use std::fmt::Display;
+use std::io::Write;
 use std::process::ExitCode;
 
 use super::app::App;
@@ -11,6 +13,12 @@ const FAILURE: u8 = 1;
 /// The exit status after a second signal, as a shell reports a process ended by SIGINT.
 #[cfg(feature = "signals")]
 const INTERRUPTED: i32 = 130;
+
+/// Prints what ended the launch to the standard error. A failure to write is ignored: the exit
+/// status still tells the failure.
+fn report(error: impl Display) {
+    let _ = writeln!(std::io::stderr(), "{error}");
+}
 
 /// The command line of the process without the program name. An argument that is not Unicode
 /// is refused: a role could not read it.
@@ -24,7 +32,8 @@ fn process_args() -> Result<Vec<String>, String> {
         .collect()
 }
 
-/// Makes the first SIGINT or SIGTERM request `interrupt`; a second one ends the process at once.
+/// Makes the first SIGINT, SIGTERM or SIGHUP request `interrupt`; a second one ends the process
+/// at once.
 #[cfg(feature = "signals")]
 fn install_signal_handler(interrupt: &Interrupt) -> Result<(), String> {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,7 +45,7 @@ fn install_signal_handler(interrupt: &Interrupt) -> Result<(), String> {
         }
         interrupt.request();
     })
-    .map_err(|error| format!("cannot handle SIGINT and SIGTERM: {error}"))
+    .map_err(|error| format!("cannot handle SIGINT, SIGTERM and SIGHUP: {error}"))
 }
 
 #[cfg(not(feature = "signals"))]
@@ -63,8 +72,8 @@ fn start() -> Result<(Vec<String>, RunOptions), String> {
 /// }
 /// ```
 ///
-/// With the cargo feature `signals` (a default one), the first SIGINT or SIGTERM requests the
-/// [`Interrupt`] of the launch, and a second one ends the process at once with status 130.
+/// With the cargo feature `signals` (a default one), the first SIGINT, SIGTERM or SIGHUP requests
+/// the [`Interrupt`] of the launch, and a second one ends the process at once with status 130.
 /// Without the feature no handler is installed and a signal has its default effect. The process
 /// exits with status 0, or with status 1 after printing the error to the standard error.
 pub fn main(app: App) -> ! {
@@ -72,12 +81,12 @@ pub fn main(app: App) -> ! {
         Ok((args, options)) => match app.run(&args, options) {
             Ok(()) => 0,
             Err(error) => {
-                eprintln!("{error}");
+                report(error);
                 i32::from(FAILURE)
             }
         },
         Err(message) => {
-            eprintln!("{message}");
+            report(message);
             i32::from(FAILURE)
         }
     };
@@ -101,14 +110,14 @@ pub async fn main_async(app: App) -> ExitCode {
     let (args, options) = match start() {
         Ok(started) => started,
         Err(message) => {
-            eprintln!("{message}");
+            report(message);
             return ExitCode::from(FAILURE);
         }
     };
     match app.run_async(&args, options).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
+            report(error);
             ExitCode::from(FAILURE)
         }
     }

@@ -11,7 +11,7 @@ use crate::module::Module;
 use crate::set::Set;
 
 use super::call::{
-    StopFn, Stopper, run_task_async, run_task_sync, start_service_async, start_service_sync,
+    Running, StopFn, run_task_async, run_task_sync, start_service_async, start_service_sync,
     stop_async, stop_sync,
 };
 use super::error::{RunAllError, RunAllFailure};
@@ -50,7 +50,9 @@ pub fn all_roles_descriptor() -> Descriptor {
 ///
 /// `:all-tasks` and `:all-roles` hand their own free arguments to every role they run, without
 /// comparing them with what the role declares. A role that the command line names as well runs
-/// twice. The bundled roles are not among the roles they run.
+/// twice. The bundled roles are not among the roles they run. They do not look at the
+/// [`Interrupt`](super::Interrupt) between the roles they run: a request to stop that comes while
+/// they run is seen by the launcher when they are done.
 ///
 /// The bundled roles work in both launches. In [`App::run`](super::App::run), an application
 /// whose tasks or services include asynchronous ones that `:all-tasks` or `:all-roles` would
@@ -170,9 +172,11 @@ fn stop_all_sync(running: Vec<(String, StopFn)>) -> Vec<RunAllFailure> {
     failures
 }
 
-async fn stop_all_async(running: Vec<(String, Stopper)>) -> Vec<RunAllFailure> {
+/// Stops the services in reverse order. Those not stopped yet stay in `running`, which stops the
+/// synchronous ones if this future is dropped.
+async fn stop_all_async(mut running: Running) -> Vec<RunAllFailure> {
     let mut failures = Vec::new();
-    for (role, stop) in running.into_iter().rev() {
+    while let Some((role, stop)) = running.services.pop() {
         if let Err(cause) = stop_async(stop).await {
             failures.push(RunAllFailure::ServiceStopFailed { role, cause });
         }
@@ -206,10 +210,10 @@ impl DualService for RunAllRoles {
         args: &'a EntrypointArgs,
     ) -> RoleFuture<'a, Result<AsyncStop, BoxError>> {
         Box::pin(async move {
-            let mut running = Vec::new();
+            let mut running = Running::new();
             for entry in unique(&self.services, |e| &e.id) {
                 match start_service_async(&entry.service, args).await {
-                    Ok(Some(stop)) => running.push((entry.id.clone(), stop)),
+                    Ok(Some(stop)) => running.services.push((entry.id.clone(), stop)),
                     Ok(None) => {}
                     Err(cause) => {
                         let mut failures = vec![RunAllFailure::ServiceStartFailed {
