@@ -1,5 +1,7 @@
 //! The main function of a role application.
 
+use std::fmt::Display;
+use std::io::Write;
 use std::process::ExitCode;
 
 use super::app::App;
@@ -11,6 +13,12 @@ const FAILURE: u8 = 1;
 /// The exit status after a second signal, as a shell reports a process ended by SIGINT.
 #[cfg(feature = "signals")]
 const INTERRUPTED: i32 = 130;
+
+/// Prints what ended the launch to the standard error. A failure to write is ignored: the exit
+/// status still tells the failure.
+fn report(error: impl Display) {
+    let _ = writeln!(std::io::stderr(), "{error}");
+}
 
 /// The command line of the process without the program name. An argument that is not Unicode
 /// is refused: a role could not read it.
@@ -72,12 +80,12 @@ pub fn main(app: App) -> ! {
         Ok((args, options)) => match app.run(&args, options) {
             Ok(()) => 0,
             Err(error) => {
-                eprintln!("{error}");
+                report(error);
                 i32::from(FAILURE)
             }
         },
         Err(message) => {
-            eprintln!("{message}");
+            report(message);
             i32::from(FAILURE)
         }
     };
@@ -101,14 +109,14 @@ pub async fn main_async(app: App) -> ExitCode {
     let (args, options) = match start() {
         Ok(started) => started,
         Err(message) => {
-            eprintln!("{message}");
+            report(message);
             return ExitCode::from(FAILURE);
         }
     };
     match app.run_async(&args, options).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
+            report(error);
             ExitCode::from(FAILURE)
         }
     }
