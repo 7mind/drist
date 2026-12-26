@@ -12,6 +12,9 @@ mod problem;
 mod solve;
 mod verify;
 
+#[cfg(test)]
+mod tests;
+
 pub use problem::{
     Activation, Binding, Compiled, Defect, Kind, Point, Problem, ProblemError, State, complete,
     eval,
