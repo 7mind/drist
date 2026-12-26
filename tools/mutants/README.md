@@ -55,7 +55,9 @@ annotations, factories), `provisioning` (producing, releasing, locators, lifecyc
 failures, what must be awaited, the shutdown initiator, the log, the bundled roles, the wiring
 check, the exit status of `main`; `docs/roles.md` and Gore's launcher mutants) and `latch` (what
 the requests to stop are made of). A rule of the latch whose breaking makes a test wait forever
-has no entry: a test that does not end proves nothing.
+has no entry: a test that does not end proves nothing. The entry of `main` names
+`tests/roles_shop.rs`, which builds the example binary with a cargo of its own; that works in the
+copies of the tree.
 
 Removed as equivalent: "check: a selection that leaves no role passes on". Verification refuses
 a run without roots, so `App::check` refuses such a selection all the same.
