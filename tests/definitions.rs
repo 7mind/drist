@@ -6,8 +6,8 @@ mod support;
 use std::sync::Arc;
 
 use drist::{
-    Access, AsyncLifecycle, Binding, BindingKind, DIKey, Functoid, Lifecycle, Module, Set,
-    Subcontext, make, make_subcontext, many, modify, module,
+    Access, AsyncLifecycle, Binding, BindingKind, DIKey, Functoid, IntoBindings, Lifecycle, Module,
+    Set, Subcontext, make, make_subcontext, many, modify, module,
 };
 use support::*;
 
@@ -506,6 +506,32 @@ fn a_modification_receives_the_named_component_it_modifies() {
             DIKey::of::<dyn Repository>()
         ]
     );
+}
+
+#[test]
+fn an_element_without_the_declaration_of_its_set_makes_the_set() {
+    let element = |set: drist::Many<i32>| {
+        set.into_bindings()
+            .pop()
+            .expect("the definition of the element")
+    };
+    let alone = module![element(many::<i32>().add_value(1))];
+    let tagged = module![element(many::<i32>().add_value(2).tagged(Repo::Prod))];
+    let injector = drist::Injector::new();
+    for (module, activation, expected) in [
+        (&alone, drist::Activation::empty(), vec![1]),
+        (&tagged, drist::Activation::of(Repo::Prod), vec![2]),
+        (&tagged, drist::Activation::of(Repo::Dummy), vec![]),
+    ] {
+        let report = injector.verify(module, drist::Roots::of::<Set<i32>>());
+        assert!(report.ok(), "{report}");
+        let elements = injector
+            .run(module, activation, |set: &Set<i32>| {
+                set.iter().map(|x| **x).collect::<Vec<i32>>()
+            })
+            .expect("a run");
+        assert_eq!(elements, expected);
+    }
 }
 
 #[test]

@@ -612,6 +612,8 @@ impl<T: ?Sized + Send + Sync + 'static> Many<T> {
         origin: Origin,
     ) -> Many<T> {
         let mut draft = Draft::new(self.declaration.key.clone(), kind, origin);
+        // an element alone in a module still makes its set
+        draft.assemble = self.declaration.assemble;
         draft.provider = Some(provider);
         draft.defects = defects;
         self.elements.push(draft);

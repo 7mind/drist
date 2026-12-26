@@ -226,7 +226,7 @@ pub(crate) struct BindingData {
     pub defects: Vec<String>,
     /// Set for the binding of a subcontext.
     pub sub: Option<SubcontextDef>,
-    /// Set for the declaration of a set.
+    /// Set for the declaration and for the elements of a set.
     pub assemble: Option<SetAssembler>,
 }
 

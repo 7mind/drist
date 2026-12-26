@@ -132,7 +132,8 @@ pub(crate) struct CompiledModule {
     opens: Vec<Option<usize>>,
     /// The position of the first binding of a key in its module.
     first: Vec<usize>,
-    /// The declaration of every set key, which knows how to assemble the set.
+    /// A binding of every set key, which knows how to assemble the set: its declaration or one
+    /// of its elements, since a module may hold elements without the declaration.
     declaration: HashMap<usize, Binding>,
     pub solver: solver::Compiled,
 }
@@ -184,10 +185,16 @@ impl Compiler<'_> {
                 }
                 BindingKind::Element => {
                     self.is_set.insert(key, true);
+                    self.declaration
+                        .entry(key)
+                        .or_insert_with(|| binding.clone());
                     solver::Kind::Element
                 }
                 BindingKind::WeakElement => {
                     self.is_set.insert(key, true);
+                    self.declaration
+                        .entry(key)
+                        .or_insert_with(|| binding.clone());
                     solver::Kind::WeakElement
                 }
                 BindingKind::Modify => solver::Kind::Mutate,

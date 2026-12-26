@@ -121,7 +121,7 @@ async fn run_step(locator: &Arc<LocatorInner>, step: &Step) -> Result<(), Provis
                 .declaration
                 .as_ref()
                 .and_then(|declaration| declaration.0.assemble)
-                .expect("invariant: a set key has a declaration that assembles the set");
+                .expect("invariant: every binding of a set key assembles the set");
             assemble(&elements)
         }
         StepKind::Make => {
