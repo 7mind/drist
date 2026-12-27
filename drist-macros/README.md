@@ -1,6 +1,6 @@
 # drist-macros
 
-The procedural macros of [drist](https://crates.io/crates/drist), distage for Rust:
+The procedural macros of [drist](https://github.com/7mind/drist), distage for Rust:
 `#[interface]`, `#[derive(Axis)]` and `#[derive(Component)]`.
 
 Use them through the crate `drist`, which re-exports them with its feature `macros` (on by

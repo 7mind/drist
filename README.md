@@ -12,7 +12,8 @@ Constructors can be synchronous or `async`; one engine runs both, and the asynch
 no particular runtime.
 
 **Status:** new and unreleased. The API can still change, there are no tagged versions and the
-crate is not published. It needs Rust 1.85 or later (edition 2024) and contains no `unsafe` code.
+crate is not on crates.io yet. It needs Rust 1.85 or later (edition 2024) and contains no `unsafe`
+code.
 Without its default features it has no dependencies.
 
 ## The idea in one file
@@ -163,12 +164,12 @@ What happened:
 
 ## Install
 
-The crate is not published on crates.io and the repository has no public address yet. Depend on
-a checkout by path, or on the repository by git once it has an address:
+The crate is not published on crates.io yet. Depend on the repository by git, or on a checkout
+by path:
 
 ```toml
 [dependencies]
-drist = { path = "../drist" }
+drist = { git = "https://github.com/7mind/drist" }
 ```
 
 | Feature | Default | What it adds |
